@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<extensions>
+	<name>PLUGIN_PRESETLIST</name>
+	<module>Plugins::PresetList::Plugin</module>
+	<version>1.9.0</version>
+	<description>PLUGIN_PRESETLIST_DESC</description>
+	<creator>PresetList</creator>
+	<defaultState>enabled</defaultState>
+	<optionsURL>plugins/PresetList/settings/basic.html</optionsURL>
+	<category>tools</category>
+	<type>2</type>
+	<targetApplication>
+		<id>SlimServer</id>
+		<minVersion>8.0</minVersion>
+		<maxVersion>*</maxVersion>
+	</targetApplication>
+</extensions>
