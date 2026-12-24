@@ -130,4 +130,14 @@ local od = setmetatable({}, { __index = A }); od:init(); od.lists = oc.lists; qu
 od:_downloadAll(player, server); Timer.run()
 assert(#queued == 0 and od:_isReady(cu[1]) and od:_isReady(cu[2]), "made ready without downloading again")
 assert(not od.covers.index[od:_coverName(cu[1])], "compressed copy removed")
+-- holding a preset button: list presets are not overwritten, others are
+do
+	local oh = setmetatable({}, { __index = A }); oh:init()
+	oh.listed = { [player:getId()] = { [3] = true } }
+	local h = F.listeners["set_preset_3"]; assert(h and h[3] == -1, "hold watched first")
+	local nW = #Window.created
+	assert(h[2](oh, { getAction = function() return "set_preset_3" end }) == 2, "list preset: hold refused")
+	assert(#Window.created == nW + 1 and Window.created[#Window.created].brief, "and the Radio says why")
+	assert(h[2](oh, { getAction = function() return "set_preset_5" end }) == 1, "other presets: saved as usual")
+end
 print("store ok")

@@ -293,7 +293,33 @@ is($p->{cache}{spotify}, 1, 'status on the page');
   my $root = tempdir(CLEANUP => 1); mkdir "$root/Kinder Hörbücher"; mkdir "$root/Kinder Hörbücher/Bibi"; mkdir "$root/Jazz"; mkdir "$root/.hidden";
   @Slim::Utils::Misc::media = ($root);
   my $top = ${ $fj->(undef, {}) }; like($top, qr/"folders":\[\{"name":"\Q$root\E"/, 'top: the music folders');
-  my $in = ${ $fj->(undef, { path => $root }) }; like($in, qr/"name":"Jazz".*"name":"Kinder Hörbücher"/s, 'subfolders, sorted'); unlike($in, qr/hidden/); like($in, qr/"parent":""/, 'up from a music folder: the top');
-  my $deep = ${ $fj->(undef, { path => "$root/Kinder Hörbücher" }) }; like($deep, qr/"name":"Bibi"/, 'umlaut folder'); like($deep, qr/"parent":"\Q$root\E"/);
-  my $out = ${ $fj->(undef, { path => '/etc' }) }; unlike($out, qr/passwd|"path":"\/etc"/, 'nothing outside the music folders'); }
+  my $in = ${ $fj->(undef, { dir => $root, path => 'plugins/PresetList/folders.json' }) }; like($in, qr/"name":"Jazz".*"name":"Kinder Hörbücher"/s, 'subfolders, sorted'); unlike($in, qr/hidden/); like($in, qr/"parent":""/, 'up from a music folder: the top');
+  my $deep = ${ $fj->(undef, { dir => "$root/Kinder Hörbücher", path => "plugins/PresetList/folders.json" }) }; like($deep, qr/"name":"Bibi"/, 'umlaut folder'); like($deep, qr/"parent":"\Q$root\E"/);
+  my $out = ${ $fj->(undef, { dir => '/etc' }) }; unlike($out, qr/passwd|"path":"\/etc"/, 'nothing outside the music folders'); }
+# list presets are protected: holding a preset button does not overwrite them
+{ my $pp = Slim::Utils::Prefs::preferences('server')->client($c);
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot4 => 1, pref_folder4 => "$music/Rock" });
+  my $before = $pp->get('presets')->[3]{URL}; like($before, qr{/Rock$}, 'list preset 4 set');
+  Plugins::PresetList::Plugin::isListSlot($c, 4) or die;
+  $c->setPreset({ slot => 4, URL => 'spotify:track:x', text => 'Song', type => 'audio' });
+  is($pp->get('presets')->[3]{URL}, $before, 'holding the button: list preset not overwritten');
+  $c->setPreset({ slot => 9, URL => 'file:///song.mp3', text => 'Song', type => 'audio' });
+  is($pp->get('presets')->[8]{URL}, 'file:///song.mp3', 'other presets saved as usual');
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot4 => 1, pref_folder4 => "$music/Jazz" });
+  like($pp->get('presets')->[3]{URL}, qr{/Jazz$}, 'the settings page overwrites a list preset');
+  $c->setPreset({ slot => 9, URL => 'file:///song2.mp3', text => 'Song 2', type => 'audio' });
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot9 => 1, pref_folder9 => "$music/Rock" });
+  like($pp->get('presets')->[8]{URL}, qr{/Rock$}, 'the settings page overwrites an existing track preset'); }
+# removing a list
+{ my $pp = Slim::Utils::Prefs::preferences('server')->client($c);
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot4 => 1, pref_folder4 => "$music/Rock", pref_slot9 => 1, pref_folder9 => "$music/Jazz" });
+  ok(Plugins::PresetList::Plugin::isListSlot($c, 4) && Plugins::PresetList::Plugin::isListSlot($c, 9));
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot9 => 1, pref_folder4 => "$music/Rock", pref_folder9 => "$music/Jazz" });
+  ok(!Plugins::PresetList::Plugin::isListSlot($c, 4), 'unticked: no list any more'); like($pp->get('presets')->[3]{URL}, qr{/Rock$}, 'the preset itself stays');
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot9 => 1, pref_folder4 => "$music/Rock", pref_folder9 => '' });
+  ok(!$pp->get('presets')->[8], 'field emptied: preset removed'); ok(!Plugins::PresetList::Plugin::isListSlot($c, 9), 'and its list');
+  my $p2 = {}; Plugins::PresetList::Settings->handler($c, $p2); is($p2->{slots}[8]{folder}, '', 'shown empty'); is($p2->{slots}[8]{on}, 0);
+  $c->setPreset({ slot => 7, URL => 'file:///t.mp3', text => 'Track', type => 'audio' });
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_folder7 => '' });
+  is($pp->get('presets')->[6]{URL}, 'file:///t.mp3', 'a track preset (empty field) is left alone'); }
 done_testing;

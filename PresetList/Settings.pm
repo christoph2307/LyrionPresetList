@@ -69,9 +69,16 @@ sub handler {
 
 				$path =~ s/^\s+|\s+$//g;
 				$path =~ s{(?<=.)[/\\]+$}{};    # no trailing slash
-				next if $path eq '';
 
 				my $current = presetFolder($client, $slot);
+
+				# field emptied: remove the folder or artist from the preset, and
+				# its list (a preset of a track or stream shows an empty field: kept)
+				if ($path eq '') {
+					_removePreset($client, $slot) if defined $current && $current ne '';
+					next;
+				}
+
 				next if defined $current && $current eq $path;
 
 				# a Spotify artist (link or URI), played through Spotty
@@ -90,6 +97,7 @@ sub handler {
 				}
 
 				if (defined(my $fsPath = _folderOnDisk($path))) {
+					local $Plugins::PresetList::Plugin::ownWrite = 1;
 					$client->setPreset({
 						slot => $slot,
 						URL  => Slim::Utils::Misc::fileURLFromPath($fsPath),
@@ -353,7 +361,7 @@ sub foldersJSON {
 
 	my @roots = map { my $r = $_; $r =~ s{(?<=.)[/\\]+$}{}; $r } @{ Slim::Utils::Misc::getMediaDirs('audio') || [] };
 
-	my $want = $params->{path};
+	my $want = $params->{dir};    # ("path" is the page's own path in the web server)
 	$want =~ s/^\s+|\s+$//g if defined $want;
 
 	my $dir = (defined $want && $want ne '') ? _folderOnDisk($want) : undef;
@@ -437,6 +445,26 @@ sub _jsonString {
 	return qq{"$s"};
 }
 
+# Remove a preset and its list (episodes and filter of that preset too).
+sub _removePreset {
+	my ($client, $slot) = @_;
+
+	my $cprefs  = $serverPrefs->client($client);
+	my $presets = $cprefs->get('presets') || [];
+	$presets->[$slot - 1] = undef;
+	$cprefs->set(presets => $presets);
+
+	Plugins::PresetList::Plugin::setPlayerPref($client, 'listSlots',
+		[ grep { $_ != $slot } @{ Plugins::PresetList::Plugin::playerPref($client, 'listSlots') || [] } ]);
+
+	for my $pref (qw(filters episodes)) {
+		my %own = %{ Plugins::PresetList::Plugin::playerPref($client, $pref) || {} };
+		next unless exists $own{$slot};
+		delete $own{$slot};
+		Plugins::PresetList::Plugin::setPlayerPref($client, $pref, \%own);
+	}
+}
+
 # a path read from disk (bytes) as characters, for the web page and the player
 sub _forDisplay {
 	return Slim::Utils::Unicode::utf8decode_locale($_[0]);
@@ -450,6 +478,7 @@ sub _setSpotifyPreset {
 	$done ||= sub {};
 
 	my $save = sub {
+		local $Plugins::PresetList::Plugin::ownWrite = 1;
 		$client->setPreset({ slot => $slot, URL => $uri, text => $_[0] || 'Spotify', type => 'playlist' });
 		$done->();
 	};

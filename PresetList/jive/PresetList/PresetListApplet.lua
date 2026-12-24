@@ -95,6 +95,9 @@ function init(self)
 	for n = 0, 9 do
 		self.listeners[#self.listeners + 1] =
 			Framework:addActionListener("play_preset_" .. n, self, _presetAction, -1)
+		-- holding the button would save what plays on the preset: not on lists
+		self.listeners[#self.listeners + 1] =
+			Framework:addActionListener("set_preset_" .. n, self, _holdAction, -1)
 	end
 
 	-- follow the lists of the current player
@@ -897,6 +900,36 @@ end
 
 -- ---------------------------------------------------------------------------
 -- Preset keys
+
+-- Holding a preset button saves what plays on it. A preset that shows a
+-- list is set on the server's settings page only: say so, keep the list.
+function _holdAction(self, event)
+	local number = tonumber(string.sub(event:getAction(), -1))
+	if not number then
+		return EVENT_UNUSED
+	end
+
+	local slot   = (number == 0) and 10 or number
+	local player = appletManager:callService("getCurrentPlayer")
+	local id     = player and player:getId() or self.lastPlayer
+	local isList = id and ((self.listed[id] or {})[slot] or (self.lists[id] or {})[slot])
+
+	if not isList then
+		return EVENT_UNUSED
+	end
+
+	local popup = Window("toast_popup_text")
+	popup:addWidget(Label("text", "Preset " .. slot .. " shows a list.\nIt is set in the server's Preset Lists settings."))
+	if popup.showBriefly then
+		popup:showBriefly(3000, nil, Window.transitionPushPopupUp, Window.transitionPopDown)
+	else
+		popup:show()
+	end
+	Framework:playSound("BUMP")
+
+	return EVENT_CONSUME
+end
+
 
 function _presetAction(self, event)
 	local number = tonumber(string.sub(event:getAction(), -1))

@@ -198,6 +198,20 @@ The lists rarely change, so they are prepared in advance and kept:
 If you press a preset before its list is ready (just after installing), the
 Radio shows the plain list that one time.
 
+## Removing a list
+
+Untick **Show list** to make the button play its preset as before, or empty
+the field and Save to remove the preset with its list, filter and episode
+list. The Radio is told at once.
+
+## Protected list presets
+
+Holding a preset button (on the Radio, another player, or in an app) saves
+what is playing on it. For presets ticked **Show list** this is refused: the
+Radio shows "Preset N shows a list", and the list stays. Change list presets
+on the settings page; untick **Show list** to save on that button by holding
+it again.
+
 ## Only the presets, nothing else
 
 The plugin changes only the preset buttons you tick, on the player you set

@@ -28,7 +28,8 @@ package FakeReq; sub new { bless { p => $_[1], r => {} }, $_[0] } sub client { b
 1;
 package Slim::Utils::Misc; our @media; sub fileURLFromPath { "file://$_[0]" } sub pathFromFileURL { my $u = shift; $u =~ s{^file://}{}; $u } sub getMediaDirs { [@media] }
 package Slim::Player::Client; sub clients { (bless({}, 'FakeClient')) }
-package FakeClient; sub name { 'Radio' } sub setPreset { my ($c, $a) = @_; my $sp = Slim::Utils::Prefs::preferences('server'); my $p = $sp->get('presets') || []; $p->[$a->{slot}-1] = { URL => $a->{URL}, text => $a->{text}, type => $a->{type} }; $sp->set(presets => $p) }
+package Slim::Player::Client; sub setPreset { my ($c, $a) = @_; return unless $a->{slot} && $a->{URL} && $a->{text}; my $sp = Slim::Utils::Prefs::preferences('server'); my $p = $sp->get('presets') || []; $p->[$a->{slot}-1] = { URL => $a->{URL}, text => $a->{text}, type => $a->{type} }; $sp->set(presets => $p) }
+package FakeClient; our @ISA = ('Slim::Player::Client'); sub name { 'Radio' }
 1;
 package Slim::Utils::Unicode; use Encode ();
 sub encode_locale { utf8::is_utf8($_[0]) ? Encode::encode('UTF-8', $_[0]) : $_[0] }

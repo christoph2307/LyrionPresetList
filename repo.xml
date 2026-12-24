@@ -4,15 +4,15 @@
 		<title lang="EN">Preset Lists</title>
 	</details>
 	<plugins>
-		<plugin name="PresetList" version="1.10.0" minTarget="8.0" maxTarget="*">
+		<plugin name="PresetList" version="1.11.0" minTarget="8.0" maxTarget="*">
 			<title lang="EN">Preset Lists</title>
 			<title lang="DE">Preset-Listen</title>
 			<desc lang="EN">Preset buttons show a list instead of playing: the albums of a music folder or of a Spotify artist (Spotty), as big covers on the Squeezebox Radio, stored on the Radio so they open at once. Per-player episode lists for children's series and audio books.</desc>
 			<desc lang="DE">Preset-Tasten zeigen eine Liste statt abzuspielen: die Alben eines Musikordners oder eines Spotify-Künstlers (Spotty), als große Cover auf dem Squeezebox Radio, auf dem Radio gespeichert und daher sofort da. Episodenlisten pro Player für Kinderserien und Hörbücher.</desc>
-			<changes lang="EN">Covers are stored on the Radio ready to show: turning the knob never unpacks or scales anything. A list's covers are held in memory while it is open.</changes>
+			<changes lang="EN">List presets are protected: holding a preset button no longer overwrites them. Emptying a preset field removes the preset and its list. Fixed the folder picker, which only showed the music folders.</changes>
 			<category>tools</category>
-			<url>https://raw.githubusercontent.com/christoph2307/LyrionPresetList/main/release/PresetList-1.10.0.zip</url>
-			<sha>fd7343463543367eefe996e8a6b3631f75696914</sha>
+			<url>https://raw.githubusercontent.com/christoph2307/LyrionPresetList/main/release/PresetList-1.11.0.zip</url>
+			<sha>ecc708a72434b9ddffcc70224a3cdc44e9c85f02</sha>
 			<link>https://github.com/christoph2307/LyrionPresetList</link>
 			<creator>christoph2307</creator>
 		</plugin>
