@@ -204,6 +204,14 @@ The lists rarely change, so they are prepared in advance and kept:
 If you press a preset before its list is ready (just after installing), the
 Radio shows the plain list that one time.
 
+## What the Radio has stored
+
+The Radio add-on (2.3.0 or later) tells the server what it has stored, after
+each download run and every 25 covers during one. The settings page shows it
+under each list preset ("Radio: 48 of 52 covers stored, 2 could not be
+downloaded"), and below the table when the Radio reported and how many MB of
+covers it holds.
+
 ## Removing a list
 
 Untick **Show list** to make the button play its preset as before, or empty

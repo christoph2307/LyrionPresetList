@@ -108,10 +108,14 @@
 					<div id="presetlistPicker[% s.num %]" class="presetlistPicker" style="display:none; border:1px solid #888; padding:4px; margin-top:4px; max-height:300px; overflow:auto;"></div></td>
 				<td><input type="checkbox" name="pref_slot[% s.num %]" value="1" [% IF s.on %]checked="checked"[% END %] /></td>
 				<td><input type="text" class="stdedit" size="25" name="pref_filter[% s.num %]" value="[% s.filter | html %]" /></td>
-				<td>[% IF s.text %][% s.text | html %][% ELSE %][% "PLUGIN_PRESETLIST_EMPTY_SLOT" | string %][% END %]</td>
+				<td>[% IF s.text %][% s.text | html %][% ELSE %][% "PLUGIN_PRESETLIST_EMPTY_SLOT" | string %][% END %]
+					[% IF s.radio %]<div style="font-size: smaller; color: [% IF s.radio.warn %]#c60[% ELSE %]#080[% END %];">[% s.radio.text | html %]
+					[% IF s.radio.old %]<br />[% "PLUGIN_PRESETLIST_RADIO_OLD" | string %][% END %]</div>[% END %]</td>
 			</tr>
 			[% END %]
 		</table>
+		[% IF radio %]<div style="font-size: smaller; color: #888;">[% radio.text | html %]</div>
+		[% ELSIF jive %]<div style="font-size: smaller; color: #888;">[% "PLUGIN_PRESETLIST_RADIO_NONE" | string %]</div>[% END %]
 	[% END %]
 
 	[% WRAPPER setting title="PLUGIN_PRESETLIST_EPISODES" desc="PLUGIN_PRESETLIST_EPISODES_DESC" %]

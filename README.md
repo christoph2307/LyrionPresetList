@@ -110,6 +110,11 @@ Settings**.
    opens its tracks.
 7. **Save**.
 
+Under each list preset, the settings page shows what the Radio has
+stored, as the Radio reported it: "Radio: 48 of 52 covers stored, 2 could
+not be downloaded", or "not stored yet", and whether the Radio still has an
+older version of the list. Reload the page to see newer reports.
+
 For a folder preset without an episode list, its section under Episode
 lists shows what is in the folder, in the order the Radio shows it, with
 the entries the filter hides greyed out.

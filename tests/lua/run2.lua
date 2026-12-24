@@ -3,7 +3,8 @@ local answer
 local comet = { subscribe = function(_, ch, fn, id, req) subs[#subs+1] = { ch = ch, fn = fn, req = req } end,
   unsubscribe = function(_, ch, fn) unsubs[#unsubs+1] = ch end }
 local fetched, queued = {}, {}
-local server = { comet = comet, userRequest = function(_, fn, id, req) reqs[#reqs+1] = req; answer = fn end,
+local reports = {}
+local server = { comet = comet, userRequest = function(_, fn, id, req) if req[1] == "presetlist" and req[2] == "status" then reports[#reports+1] = { id = id, req = req } return end reqs[#reqs+1] = req; answer = fn end,
   artworkPool = { queue = function(_, req) queued[#queued+1] = req; fetched[#fetched+1] = req.url end } }
 local function deliver(size) local list = queued; queued = {}; for _, r in ipairs(list) do r.sink(string.rep("x", size or 20000)); r.sink(nil) end return #list end
 local player = { getSlimServer = function() return server end, isPresetDefined = function(_, n) return n == 2 end, getId = function() return "p" end }
@@ -161,5 +162,23 @@ do
 	end
 	assert(A._hash("/imageproxy/https%3A%2F%2Fi.scdn.co%2Fimage%2Fab67/image_240x240_m.jpg") ~= A._hash("/imageproxy/https%3A%2F%2Fi.scdn.co%2Fimage%2Fab68/image_240x240_m.jpg"))
 	string.format = realFormat
+end
+-- the Radio tells the server what it has stored, per preset
+do
+	local function param(req, key) for _, v in ipairs(req) do local k, val = v:match("^([^:]+):(.*)$") if k == key then return val end end end
+	freshDir(); local os_ = setmetatable({}, { __index = A }); os_:init(); queued = {}; fetched = {}; Timer.timers = {}; reports = {}
+	local items = { many[1], many[2], many[3] }
+	os_:_keep(player, server, 2, { list = 1, cmd = "c", view = "covers", cover_style = "large", stamp = "st2", item_loop = items })
+	os_:_keep(player, server, 5, { list = 1, cmd = "d", title = "Plain", stamp = "st5" })
+	-- one cover fails
+	local list = queued; queued = {}
+	list[1].sink(nil, "404 Not Found"); for k = 2, #list do list[k].sink("img"); list[k].sink(nil) end
+	for _ = 1, 5 do deliver() end
+	local last = reports[#reports]; assert(last, "reported")
+	assert(last.id == nil, "sent without a player (nothing else on the server reacts)")
+	assert(param(last.req, "player") == "p" and param(last.req, "version") == "2.3.0")
+	assert(param(last.req, "s2") == "2,3,1,st2", "preset 2: 2 of 3 stored, 1 failed: " .. tostring(param(last.req, "s2")))
+	assert(param(last.req, "s5") == "0,0,0,st5", "preset 5: a list without covers")
+	local n = #reports; os_:_report(player, server); assert(#reports == n, "nothing new: not sent again")
 end
 print("store ok")

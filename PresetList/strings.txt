@@ -210,6 +210,34 @@ PLUGIN_PRESETLIST_EMPTY_FOLDER
 	EN	The folder is empty (or not read yet: Save once, or click Prepare all lists and covers now).
 	DE	Der Ordner ist leer (oder noch nicht gelesen: einmal Speichern, oder Alle Listen und Cover jetzt vorbereiten).
 
+PLUGIN_PRESETLIST_RADIO_COVERS
+	EN	Radio: %s of %s covers stored
+	DE	Radio: %s von %s Covern gespeichert
+
+PLUGIN_PRESETLIST_RADIO_FAILED
+	EN	%s could not be downloaded
+	DE	%s konnten nicht geladen werden
+
+PLUGIN_PRESETLIST_RADIO_LIST
+	EN	Radio: list stored
+	DE	Radio: Liste gespeichert
+
+PLUGIN_PRESETLIST_RADIO_MISSING
+	EN	Radio: not stored yet
+	DE	Radio: noch nicht gespeichert
+
+PLUGIN_PRESETLIST_RADIO_OLD
+	EN	The Radio has an older version of this list (it updates by itself).
+	DE	Das Radio hat eine ältere Version dieser Liste (es aktualisiert sie selbst).
+
+PLUGIN_PRESETLIST_RADIO_AT
+	EN	As the Radio reported at %s: %s MB of covers stored on the Radio. Reload the page to see newer reports.
+	DE	Wie das Radio um %s gemeldet hat: %s MB Cover auf dem Radio gespeichert. Seite neu laden für neuere Meldungen.
+
+PLUGIN_PRESETLIST_RADIO_NONE
+	EN	The Radio has not reported what it stored yet. It does after downloading (Radio add-on 2.3.0 or later).
+	DE	Das Radio hat noch nicht gemeldet, was es gespeichert hat. Das tut es nach dem Laden (Radio-Add-on 2.3.0 oder neuer).
+
 PLUGIN_PRESETLIST_CHOOSE
 	EN	Choose folder...
 	DE	Ordner wählen...

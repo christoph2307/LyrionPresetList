@@ -348,4 +348,25 @@ is($p->{cache}{spotify}, 1, 'status on the page');
   Plugins::PresetList::Spotify::albums($c, 'spotify:artist:L', sub {});
   is(scalar @FakeAPI::log, 0, 'rate limited: not asked'); delete $Slim::Utils::Cache::c{spotty_rate_limit_exceeded};
   $runT->(); is(scalar @FakeAPI::log, 1, 'asked after the pause'); }
+# the Radio reports what it stored: shown per preset on the settings page
+{ no warnings qw(redefine once);
+  local *Slim::Player::Client::getClient = sub { $_[0] eq $c->id ? $c : undef };
+  my %en; { open(my $fh, '<:encoding(UTF-8)', 'Plugins/PresetList/strings.txt') or die; my $k; while (<$fh>) { if (/^(\S+)\s*$/) { $k = $1 } elsif (/^\tEN\t(.*)$/ && $k) { $en{$k} = $1 } } }
+  local *Plugins::PresetList::Settings::string = sub { $en{$_[0]} // $_[0] };
+  my $st = $Slim::Control::Request::disp{'presetlist status'}; ok($st, 'status command');
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot4 => 1, pref_folder4 => "$music/Rock", pref_slot9 => 1, pref_folder9 => "$music/Jazz" });
+  my $p0 = {}; Plugins::PresetList::Settings->handler($c, $p0); ok(!$p0->{slots}[3]{radio} && !$p0->{radio}, 'no report yet: nothing shown');
+  my $stamp4 = Plugins::PresetList::Plugin::checkAnswer($c, 4)->{stamp};
+  my $rq = FakeReq->new({ player => $c->id, version => '2.3.0', bytes => 3 * 1024 * 1024, s4 => "48,52,2,$stamp4", s9 => "0,0,0,old" }); $st->($rq);
+  my $rx = FakeReq->new({ player => 'someone else', s1 => '1,1,0,x' }); $st->($rx);
+  { package FakeClient2; sub id { 'someone else' } } ok(!Plugins::PresetList::Plugin::radioStatus(bless({}, 'FakeClient2')), 'unknown players not kept');
+  my $p1 = {}; Plugins::PresetList::Settings->handler($c, $p1);
+  is($p1->{slots}[3]{radio}{text}, 'Radio: 48 of 52 covers stored, 2 could not be downloaded', 'per preset: stored and failed');
+  ok($p1->{slots}[3]{radio}{warn} && !$p1->{slots}[3]{radio}{old}, 'marked, list up to date');
+  is($p1->{slots}[8]{radio}{text}, 'Radio: list stored'); ok($p1->{slots}[8]{radio}{old}, 'an older list on the Radio is pointed out');
+  ok(!$p1->{slots}[0]{radio} || $p1->{slots}[0]{on}, 'only for list presets');
+  like($p1->{radio}{text}, qr/3\.0 MB/, 'stored size shown');
+  $st->(FakeReq->new({ player => $c->id, s4 => "52,52,0,$stamp4", s9 => "0,0,0,old" }));
+  my $p2 = {}; Plugins::PresetList::Settings->handler($c, $p2);
+  is($p2->{slots}[3]{radio}{text}, 'Radio: 52 of 52 covers stored'); ok(!$p2->{slots}[3]{radio}{warn}, 'all there: not marked'); }
 done_testing;

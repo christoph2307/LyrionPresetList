@@ -8,6 +8,7 @@ use strict;
 use base qw(Slim::Web::Settings);
 
 use Encode ();
+use POSIX ();
 use File::Basename qw(basename dirname);
 use File::Spec::Functions qw(catdir);
 
@@ -216,6 +217,33 @@ sub _fillParams {
 			shown    => scalar grep { !$_->{hidden} } @{ ($listing->{contents} || {})->{$_} || [] },
 		}
 	} 1 .. 10 ];
+
+	# what the Radio reported it has stored, per preset
+	my $radio = Plugins::PresetList::Plugin::radioStatus($client);
+	if ($radio) {
+		my $at = eval { Slim::Utils::DateTime::timeF($radio->{time}) } || POSIX::strftime('%H:%M', localtime($radio->{time}));
+		$params->{radio} = {
+			text    => sprintf(string('PLUGIN_PRESETLIST_RADIO_AT'), $at, sprintf('%.1f', ($radio->{bytes} || 0) / 1024 / 1024)),
+			version => $radio->{version},
+		};
+		for my $s (@{ $params->{slots} }) {
+			next unless $s->{on};
+			my $report = $radio->{slots}->{ $s->{num} } || { missing => 1 };
+			my $answer = $report->{missing} ? {} : Plugins::PresetList::Plugin::checkAnswer($client, $s->{num});
+			my $old = (!$report->{missing} && $answer->{stamp} && $report->{stamp} && $answer->{stamp} ne $report->{stamp}) ? 1 : 0;
+			my $text =
+				  $report->{missing} ? string('PLUGIN_PRESETLIST_RADIO_MISSING')
+				: $report->{total}   ? sprintf(string('PLUGIN_PRESETLIST_RADIO_COVERS'), $report->{stored}, $report->{total})
+				:                      string('PLUGIN_PRESETLIST_RADIO_LIST');
+			$text .= ', ' . sprintf(string('PLUGIN_PRESETLIST_RADIO_FAILED'), $report->{failed}) if $report->{failed};
+			$s->{radio} = {
+				text => $text,
+				old  => $old,
+				warn => ($report->{missing} || $report->{failed} || $old || ($report->{stored} // 0) < ($report->{total} // 0)) ? 1 : 0,
+			};
+		}
+	}
+	$params->{jive} = ($client && eval { $client->isa('Slim::Player::SqueezePlay') }) ? 1 : 0;
 
 	$params->{playerid}   = $client ? $client->id : '';
 	$params->{playername} = $client ? $client->name : '';
