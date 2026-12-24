@@ -12,20 +12,35 @@ package Plugins::PresetList::Spotify;
 
 use strict;
 
+use Time::HiRes;
+
+use Slim::Utils::Cache;
 use Slim::Utils::Log;
+use Slim::Utils::Timers;
 use Slim::Utils::PluginManager;
 use Slim::Utils::Strings qw(cstring);
 
 use constant CACHE_TTL     => 12 * 3600;   # refresh an artist's albums (in the background) after this
 use constant ALBUM_GROUPS  => 'album';     # Spotify include_groups: albums only
-use constant ALL_GROUPS    => 'album,single,compilation,appears_on';    # for episode lists
-use constant MAX_ALBUMS    => 10_000;
-use constant RETRY_EMPTY   => 60;          # seconds until an empty answer is asked again
+use constant EXTRA_GROUPS  => 'single,compilation';    # also, for episode lists
+use constant MAX_ALBUMS    => 500;         # per artist and kind (Spotty asks 50 per request)
+use constant RETRY_FIRST   => 60;          # an empty answer: ask again after this, then twice as long ...
+use constant RETRY_MAX     => 3600;        # ... up to an hour
+use constant GAP           => 3;           # seconds between two artists asked from Spotify
+use constant LIMIT_PAUSE   => 120;         # pause after Spotify's "rate limit exceeded"
+
+# Spotify allows only a few requests in a short time, and Spotty asks for
+# all pages of an artist's albums at once. So artists are asked one after
+# another with a pause between them, each artist's albums are kept for all
+# players, and after an empty answer or a rate limit the waits get longer.
 
 my $log = logger('plugin.presetlist');
 
-my %cache;       # "$clientId|$uri" => { time => ..., albums => [ { name, uri, image } ] }
+my %cache;       # "|$uri|$groups" => { time => ..., albums => [ { name, uri, image } ], fails => n }
 my %fetching;    # same key => [ callbacks ]
+my @queue;       # [ client, uri, groups ], asked one after another
+my $busy;        # an artist is being asked now
+my $pausedUntil = 0;
 my $onChange;    # called when the cache changed (to save it)
 
 sub onChange { $onChange = shift }
@@ -43,6 +58,7 @@ sub restore {
 	for my $key (keys %$saved) {
 		my $entry = $saved->{$key};
 		next unless ref $entry eq 'HASH' && ref $entry->{albums} eq 'ARRAY' && $entry->{time};
+		next unless $key =~ /^\|/;    # (older caches were kept per player)
 		$cache{$key} ||= $entry;
 	}
 }
@@ -80,58 +96,110 @@ sub _api {
 	return Plugins::Spotty::Plugin->getAPIHandler($client);
 }
 
-sub _key { join('|', $_[0] ? $_[0]->id : '', $_[1], $_[2] || ALBUM_GROUPS) }
+sub _key { join('|', '', $_[0], $_[1]) }
+
+sub _stale {
+	my $entry = shift;
+	return !$entry || time() - $entry->{time} > CACHE_TTL;
+}
+
+# albums first, then the others, each in natural order (no album twice)
+sub _combine {
+	my %seen;
+	my @all = grep { !$seen{ $_->{uri} }++ } map { @{ $_ || [] } } @_;
+	return [ map { $_->[1] } sort { $a->[0] cmp $b->[0] } map { [ naturalKey($_->{name}), $_ ] } @all ];
+}
 
 # The albums of an artist, from the cache if there; cb gets
-# [ { name, uri, image } ]. $all: also singles, compilations and albums the
-# artist appears on (to find the entries of an episode list).
+# [ { name, uri, image } ]. $all: also singles and compilations (to find
+# the entries of an episode list).
 sub albums {
 	my ($client, $uri, $cb, $all) = @_;
 
-	my $groups = $all ? ALL_GROUPS : ALBUM_GROUPS;
-	my $cached = $cache{ _key($client, $uri, $groups) };
-
-	if ($cached) {
-		$cb->($cached->{albums});
-		_fetch($client, $uri, undef, $groups) if time() - $cached->{time} > CACHE_TTL;    # refresh quietly
-		return;
-	}
-
-	_fetch($client, $uri, $cb, $groups);
+	_get($client, $uri, ALBUM_GROUPS, sub {
+		my $albums = shift;
+		return $cb->($albums) unless $all;
+		_get($client, $uri, EXTRA_GROUPS, sub { $cb->(_combine($albums, shift)) });
+	});
 }
 
 # the albums if cached, else undef (and start fetching them)
 sub cachedAlbums {
 	my ($client, $uri, $all) = @_;
 
-	my $groups = $all ? ALL_GROUPS : ALBUM_GROUPS;
-	my $cached = $cache{ _key($client, $uri, $groups) };
+	my @groups = $all ? (ALBUM_GROUPS, EXTRA_GROUPS) : (ALBUM_GROUPS);
+	my @lists;
 
-	if (!$cached || time() - $cached->{time} > CACHE_TTL) {
-		_fetch($client, $uri, undef, $groups);
+	for my $groups (@groups) {
+		my $cached = $cache{ _key($uri, $groups) };
+		_queue($client, $uri, $groups) if _stale($cached);
+		push @lists, $cached ? $cached->{albums} : undef;
 	}
 
-	return $cached ? $cached->{albums} : undef;
+	return undef if grep { !defined } @lists;
+	return $all ? _combine(@lists) : $lists[0];
 }
 
-sub _fetch {
-	my ($client, $uri, $cb, $groups) = @_;
+sub _get {
+	my ($client, $uri, $groups, $cb) = @_;
 
-	$groups ||= ALBUM_GROUPS;
-	my $key = _key($client, $uri, $groups);
-	my $api = _api($client);
+	my $cached = $cache{ _key($uri, $groups) };
 
-	if (!$api) {
+	if ($cached) {
+		$cb->($cached->{albums});
+		_queue($client, $uri, $groups) if _stale($cached);    # refresh quietly
+		return;
+	}
+
+	_queue($client, $uri, $groups, $cb);
+}
+
+# ask Spotify for an artist's albums, after the ones before
+sub _queue {
+	my ($client, $uri, $groups, $cb) = @_;
+
+	my $key = _key($uri, $groups);
+
+	if (!_api($client)) {
 		$cb->([]) if $cb;
 		return;
 	}
 
-	my $waiting = $fetching{$key};
+	my $known = exists $fetching{$key};
 	push @{ $fetching{$key} ||= [] }, $cb if $cb;
-	$fetching{$key} ||= [];
-	return if $waiting;    # already on its way
+	return if $known;    # already waiting or on its way
 
-	main::INFOLOG && $log->info("Fetching the albums of $uri");
+	push @queue, [ $client, $uri, $groups ];
+	_next();
+}
+
+sub _rateLimited {
+	return 1 if time() < $pausedUntil;
+	my $limited = eval { Slim::Utils::Cache->new->get('spotty_rate_limit_exceeded') };
+	return $limited ? 1 : 0;
+}
+
+sub _next {
+	return if $busy || !@queue;
+
+	if (_rateLimited()) {
+		my $wait = $pausedUntil > time() ? $pausedUntil - time() : LIMIT_PAUSE;
+		$busy = 1;
+		Slim::Utils::Timers::setTimer(undef, Time::HiRes::time() + $wait, sub { $busy = 0; _next() });
+		return;
+	}
+
+	my ($client, $uri, $groups) = @{ shift @queue };
+	my $key = _key($uri, $groups);
+	my $api = _api($client);
+
+	if (!$api) {
+		$_->([]) for grep { $_ } @{ delete $fetching{$key} || [] };
+		return _next();
+	}
+
+	$busy = 1;
+	main::INFOLOG && $log->info("Asking Spotify for the $groups of $uri");
 
 	$api->artistAlbums(sub {
 		my $result = shift;
@@ -142,18 +210,33 @@ sub _fetch {
 
 		@albums = map { $_->[1] } sort { $a->[0] cmp $b->[0] } map { [ naturalKey($_->{name}), $_ ] } @albums;
 
-		# an empty answer may be an error: keep what we had, and ask again
-		# in a minute rather than after hours
+		my $old = $cache{$key};
+
 		if (@albums) {
 			$cache{$key} = { time => time(), albums => \@albums };
 			$onChange->() if $onChange;
 		}
-		elsif (!$cache{$key}) {
-			$cache{$key} = { time => time() - CACHE_TTL + RETRY_EMPTY, albums => [] };
+		else {
+			# empty: an error, a rate limit, or nothing there. Keep what we
+			# had, and ask again later, each time waiting twice as long.
+			my $fails = ($old && $old->{fails} || 0) + 1;
+			my $delay = RETRY_FIRST * 2 ** ($fails - 1);
+			$delay = RETRY_MAX if $delay > RETRY_MAX;
+			$cache{$key} = {
+				time   => time() - CACHE_TTL + $delay,
+				albums => $old ? $old->{albums} : [],
+				fails  => $fails,
+			};
+			if (_rateLimited() || (Plugins::Spotty::API->can('hasError429') && Plugins::Spotty::API->hasError429)) {
+				$pausedUntil = time() + LIMIT_PAUSE;
+				$log->warn("Spotify's rate limit was reached: waiting " . LIMIT_PAUSE . " s before asking again");
+			}
 		}
 
 		my $albums = $cache{$key}->{albums};
-		$_->($albums) for @{ delete $fetching{$key} || [] };
+		$_->($albums) for grep { $_ } @{ delete $fetching{$key} || [] };
+
+		Slim::Utils::Timers::setTimer(undef, Time::HiRes::time() + GAP, sub { $busy = 0; _next() });
 	}, {
 		uri     => $uri,
 		include => $groups,
@@ -221,6 +304,9 @@ sub albumFeed {
 }
 
 sub clearCache { %cache = () }
+
+# (for the tests)
+sub _reset { %cache = (); %fetching = (); @queue = (); $busy = 0; $pausedUntil = 0 }
 
 sub cachedCount { scalar grep { @{ $cache{$_}->{albums} || [] } } keys %cache }
 

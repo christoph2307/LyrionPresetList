@@ -88,7 +88,7 @@ my %warmQueued;
 my $originalPlayPreset;
 
 use constant APPLET_NAME    => 'PresetList';
-use constant APPLET_VERSION => '2.1.0';
+use constant APPLET_VERSION => '2.2.0';
 use constant APPLET_PATH    => 'presetlist/PresetListApplet.zip';
 
 sub initPlugin {
@@ -96,6 +96,10 @@ sub initPlugin {
 
 	$originalPlayPreset = $Slim::Buttons::Common::functions{'playPreset'};
 	Slim::Buttons::Common::setFunction('playPreset', \&playPreset);
+
+	# list presets are set on the settings page only: holding a preset
+	# button (Radio, other players, apps) must not save something else on them
+	_guardPresets();
 
 	if (main::WEBUI) {
 		require Plugins::PresetList::Settings;
@@ -1034,6 +1038,41 @@ sub _changesFilter {
 }
 
 my %announced;    # client id => the stamps the Radio was last told about
+
+# ---------------------------------------------------------------------------
+# Presets that show a list are protected: holding a preset button on the
+# Radio (or any player or app) saves the playing track as a preset through
+# $client->setPreset. That is refused for list presets; the settings page
+# sets them (with $ownWrite). All other presets are saved as usual.
+
+our $ownWrite;
+my $originalSetPreset;
+
+sub _guardPresets {
+	return if $originalSetPreset || !Slim::Player::Client->can('setPreset');
+
+	$originalSetPreset = \&Slim::Player::Client::setPreset;
+
+	no warnings 'redefine';
+	*Slim::Player::Client::setPreset = sub {
+		my ($client, $args) = @_;
+
+		if (!$ownWrite && $client && ref $args && $args->{slot} && isListSlot($client, $args->{slot})) {
+			$log->info("preset $args->{slot} of " . $client->name . " shows a list: not overwritten with " . ($args->{text} // ''));
+			Slim::Utils::Timers::setTimer($client, Time::HiRes::time() + 0.5, sub {
+				my $client = shift;
+				$client->showBriefly({
+					line => [ $client->string('PLUGIN_PRESETLIST'), sprintf($client->string('PLUGIN_PRESETLIST_PROTECTED'), $args->{slot}) ],
+					jive => { type => 'popupplay', text => [ sprintf($client->string('PLUGIN_PRESETLIST_PROTECTED'), $args->{slot}) ] },
+				}, { duration => 3 });
+			});
+			return;
+		}
+
+		return $originalSetPreset->(@_);
+	};
+}
+
 
 # soon: tell each player whose lists changed (only those)
 sub _announce {

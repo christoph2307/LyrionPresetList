@@ -28,7 +28,8 @@ package FakeReq; sub new { bless { p => $_[1], r => {} }, $_[0] } sub client { b
 1;
 package Slim::Utils::Misc; our @media; sub fileURLFromPath { "file://$_[0]" } sub pathFromFileURL { my $u = shift; $u =~ s{^file://}{}; $u } sub getMediaDirs { [@media] }
 package Slim::Player::Client; sub clients { (bless({}, 'FakeClient')) }
-package FakeClient; sub name { 'Radio' } sub setPreset { my ($c, $a) = @_; my $sp = Slim::Utils::Prefs::preferences('server'); my $p = $sp->get('presets') || []; $p->[$a->{slot}-1] = { URL => $a->{URL}, text => $a->{text}, type => $a->{type} }; $sp->set(presets => $p) }
+package Slim::Player::Client; sub setPreset { my ($c, $a) = @_; return unless $a->{slot} && $a->{URL} && $a->{text}; my $sp = Slim::Utils::Prefs::preferences('server'); my $p = $sp->get('presets') || []; $p->[$a->{slot}-1] = { URL => $a->{URL}, text => $a->{text}, type => $a->{type} }; $sp->set(presets => $p) }
+package FakeClient; our @ISA = ('Slim::Player::Client'); sub name { 'Radio' }
 1;
 package Slim::Utils::Unicode; use Encode ();
 sub encode_locale { utf8::is_utf8($_[0]) ? Encode::encode('UTF-8', $_[0]) : $_[0] }
@@ -47,7 +48,7 @@ package Slim::Web::ImageProxy; sub proxiedImage { '/imageproxy/' . $_[0] . '/ima
 package Slim::Utils::Log; sub logger { bless {} } sub warn {}
 package Slim::Utils::Log; use Exporter "import"; our @EXPORT = ("logger");
 package FakeAPI; our ($albumCalls, @albums, $lastArgs) = (0);
-sub artistAlbums { my ($s, $cb, $a) = @_; $albumCalls++; $lastArgs = $a; $cb->([ @albums ]) }
+our @log; sub artistAlbums { my ($s, $cb, $a) = @_; $albumCalls++; $lastArgs = $a; push @log, $a; $cb->([ @albums ]) }
 sub artist { $_[1]->({ name => 'Bibi Blocksberg' }) }
 package Plugins::Spotty::Plugin; sub getAPIHandler { bless {}, 'FakeAPI' }
 package Plugins::Spotty::OPML; sub album { $_[1]->({ items => [ { name => 'Track 1', type => 'audio' } ] }) }
@@ -68,4 +69,5 @@ sub isCommand { my ($s, $spec) = @_; for my $i (0 .. $#$spec) { return 0 unless 
 package FakeNotif; sub getParam { $_[1] eq '_playerid' ? $_[0]{cmd}[2] : undef }
 package FakeReq; sub clientid { $_[0]->client->id }
 package Slim::Web::Pages; our %pagefn; sub addPageFunction { $pagefn{$_[1]} = $_[2] }
+package Slim::Utils::Cache; our %c; sub new { bless {}, shift } sub get { $c{$_[1]} } sub set { $c{$_[1]} = $_[2] }
 1;

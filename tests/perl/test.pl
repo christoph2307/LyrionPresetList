@@ -1,4 +1,4 @@
-use strict; use warnings; BEGIN { *CORE::GLOBAL::time = sub () { $main::fakeTime // CORE::time() } } BEGIN { require './stubs.pl'; $INC{"Slim/$_.pm"}=1 for qw(Buttons/Common Control/Request Music/Info Utils/Log Utils/Prefs Utils/Strings Plugin/OPMLBased Web/Settings Control/Jive Control/XMLBrowser Formats/XML Web/Pages Utils/Network Utils/Misc Player/Client Utils/Unicode Utils/Timers Utils/PluginManager Web/ImageProxy) }
+use strict; use warnings; BEGIN { *CORE::GLOBAL::time = sub () { $main::fakeTime // CORE::time() } } BEGIN { require './stubs.pl'; $INC{"Slim/$_.pm"}=1 for qw(Buttons/Common Control/Request Music/Info Utils/Log Utils/Prefs Utils/Strings Plugin/OPMLBased Web/Settings Control/Jive Control/XMLBrowser Formats/XML Web/Pages Utils/Network Utils/Misc Player/Client Utils/Unicode Utils/Timers Utils/Cache Utils/PluginManager Web/ImageProxy) }
 use Test::More;
 require Plugins::PresetList::Plugin; require Plugins::PresetList::Settings;
 Plugins::PresetList::Plugin->initPlugin;
@@ -135,7 +135,7 @@ $p = { saveSettings => 1, pref_folder2 => 'https://open.spotify.com/album/Q1' };
 $pl->client($c)->set(filters => { 1 => 'Folge, -Kinofilm' }); $pl->client($c)->set(listSlots => [1]); $pl->set(bigCovers => 1); $pl->set(press => 'play'); $pl->set(coverStyle => 'large');
 Plugins::PresetList::Spotify::clearCache();
 $r = FakeReq->new({ slot => 1 }); $chk->($r);
-ok($r->{r}{list} && !$r->{r}{view}, 'first press: plain list while albums load');
+ok($r->{r}{list} && !$r->{r}{view}, 'first press: plain list while albums load'); for (1 .. 5) { $runT->() }
 is($FakeAPI::lastArgs->{include}, 'album', 'only real albums requested');
 $r = FakeReq->new({ slot => 1 }); $chk->($r);
 is($r->{r}{view}, 'covers'); is($r->{r}{cover_style}, 'large'); is($r->{r}{press}, 'play');
@@ -159,7 +159,7 @@ $Slim::Control::Request::subs{'rescan,done'}->(); $runT->();
 $r = FakeReq->new({ slot => 1 }); $chk->($r); is($r->{r}{count}, 1, 'folder entries filtered too');
 # an empty Spotify answer is retried soon, not kept for hours
 $sp->set(presets => [ { URL => 'spotify:artist:Empty1', text => 'E', type => 'playlist' } ]); @FakeAPI::albums = (); Plugins::PresetList::Spotify::clearCache();
-$r = FakeReq->new({ slot => 1 }); $chk->($r); my $before = $FakeAPI::albumCalls;
+$r = FakeReq->new({ slot => 1 }); $chk->($r); $runT->() for 1 .. 5; my $before = $FakeAPI::albumCalls;
 { local $main::fakeTime = CORE::time() + 61;
   @FakeAPI::albums = ({ name => 'Folge 1', uri => 'spotify:album:E1', image => 'https://x/1' });
   $r = FakeReq->new({ slot => 1 }); $chk->($r); }
@@ -177,14 +177,14 @@ is_deeply($miss, [ 'Gibt es nicht' ], 'unmatched line reported');
 Plugins::PresetList::Spotify::clearCache(); $pl->client($c)->set(filters => {}); $pl->client($c)->set(episodes => {});
 my ($cbBody, $page); my $cbf = sub { $cbBody = $_[2] };
 $p = { saveSettings => 1, pref_folder3 => 'Bibi Blocksberg', pref_slot3 => 1, pref_generate3 => 1, pref_filter3 => '-Kinofilm', pref_bigCovers => 1, pref_press => 'play', pref_coverStyle => 'large' };
-$page = Plugins::PresetList::Settings->handler($c, $p, $cbf);
+$page = Plugins::PresetList::Settings->handler($c, $p, $cbf); $runT->() for 1 .. 10;
 is($FakeAPI::searchQuery->{query}, 'Bibi Blocksberg'); is($FakeAPI::searchQuery->{type}, 'artist');
 $pr = $sp->get('presets'); is($pr->[2]{URL}, 'spotify:artist:B1', 'exact artist name preferred'); is($pr->[2]{text}, 'Bibi Blocksberg');
-is($page, 'page', 'answered at once when Spotify answered at once');
+ok(($page // '') eq 'page' || defined $cbBody, 'page answered once Spotify answered');
 my $gen = $pl->client($c)->get('episodes')->{3}; unlike($gen, qr/Kinofilm/, 'filled in with the filter applied'); like($gen, qr/^Folge 1: Auf der Kuhweide$/m);
 is($p->{slots}[2]{count}, 5, 'line count shown');
 $p = { saveSettings => 1, pref_slot3 => 1, pref_filter3 => '-Kinofilm', pref_episodes3 => "Folge 12\r\nFolge 2\r\nNicht da", pref_bigCovers => 1, pref_press => 'play', pref_coverStyle => 'large' };
-Plugins::PresetList::Settings->handler($c, $p, $cbf);
+Plugins::PresetList::Settings->handler($c, $p, $cbf); $runT->() for 1 .. 10;
 is_deeply([ map { [ $_->{line}, $_->{found}, $_->{name} ] } @{ $p->{slots}[2]{listing} } ],
 	[ [ 'Folge 12', 1, 'Folge 12: Bibi im Dschungel' ], [ 'Folge 2', 1, 'Folge 2: Der Hexengeburtstag' ], [ 'Nicht da', 0, '' ] ], 'checklist: match per line, not found marked');
 like($p->{slots}[2]{listing}[0]{image}, qr{^https://i/}, 'checklist shows the cover');
@@ -293,7 +293,56 @@ is($p->{cache}{spotify}, 1, 'status on the page');
   my $root = tempdir(CLEANUP => 1); mkdir "$root/Kinder Hörbücher"; mkdir "$root/Kinder Hörbücher/Bibi"; mkdir "$root/Jazz"; mkdir "$root/.hidden";
   @Slim::Utils::Misc::media = ($root);
   my $top = ${ $fj->(undef, {}) }; like($top, qr/"folders":\[\{"name":"\Q$root\E"/, 'top: the music folders');
-  my $in = ${ $fj->(undef, { path => $root }) }; like($in, qr/"name":"Jazz".*"name":"Kinder Hörbücher"/s, 'subfolders, sorted'); unlike($in, qr/hidden/); like($in, qr/"parent":""/, 'up from a music folder: the top');
-  my $deep = ${ $fj->(undef, { path => "$root/Kinder Hörbücher" }) }; like($deep, qr/"name":"Bibi"/, 'umlaut folder'); like($deep, qr/"parent":"\Q$root\E"/);
-  my $out = ${ $fj->(undef, { path => '/etc' }) }; unlike($out, qr/passwd|"path":"\/etc"/, 'nothing outside the music folders'); }
+  my $in = ${ $fj->(undef, { dir => $root, path => 'plugins/PresetList/folders.json' }) }; like($in, qr/"name":"Jazz".*"name":"Kinder Hörbücher"/s, 'subfolders, sorted'); unlike($in, qr/hidden/); like($in, qr/"parent":""/, 'up from a music folder: the top');
+  my $deep = ${ $fj->(undef, { dir => "$root/Kinder Hörbücher", path => "plugins/PresetList/folders.json" }) }; like($deep, qr/"name":"Bibi"/, 'umlaut folder'); like($deep, qr/"parent":"\Q$root\E"/);
+  my $out = ${ $fj->(undef, { dir => '/etc' }) }; unlike($out, qr/passwd|"path":"\/etc"/, 'nothing outside the music folders'); }
+# list presets are protected: holding a preset button does not overwrite them
+{ my $pp = Slim::Utils::Prefs::preferences('server')->client($c);
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot4 => 1, pref_folder4 => "$music/Rock" });
+  my $before = $pp->get('presets')->[3]{URL}; like($before, qr{/Rock$}, 'list preset 4 set');
+  Plugins::PresetList::Plugin::isListSlot($c, 4) or die;
+  $c->setPreset({ slot => 4, URL => 'spotify:track:x', text => 'Song', type => 'audio' });
+  is($pp->get('presets')->[3]{URL}, $before, 'holding the button: list preset not overwritten');
+  $c->setPreset({ slot => 9, URL => 'file:///song.mp3', text => 'Song', type => 'audio' });
+  is($pp->get('presets')->[8]{URL}, 'file:///song.mp3', 'other presets saved as usual');
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot4 => 1, pref_folder4 => "$music/Jazz" });
+  like($pp->get('presets')->[3]{URL}, qr{/Jazz$}, 'the settings page overwrites a list preset');
+  $c->setPreset({ slot => 9, URL => 'file:///song2.mp3', text => 'Song 2', type => 'audio' });
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot9 => 1, pref_folder9 => "$music/Rock" });
+  like($pp->get('presets')->[8]{URL}, qr{/Rock$}, 'the settings page overwrites an existing track preset'); }
+# removing a list
+{ my $pp = Slim::Utils::Prefs::preferences('server')->client($c);
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot4 => 1, pref_folder4 => "$music/Rock", pref_slot9 => 1, pref_folder9 => "$music/Jazz" });
+  ok(Plugins::PresetList::Plugin::isListSlot($c, 4) && Plugins::PresetList::Plugin::isListSlot($c, 9));
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot9 => 1, pref_folder4 => "$music/Rock", pref_folder9 => "$music/Jazz" });
+  ok(!Plugins::PresetList::Plugin::isListSlot($c, 4), 'unticked: no list any more'); like($pp->get('presets')->[3]{URL}, qr{/Rock$}, 'the preset itself stays');
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_slot9 => 1, pref_folder4 => "$music/Rock", pref_folder9 => '' });
+  ok(!$pp->get('presets')->[8], 'field emptied: preset removed'); ok(!Plugins::PresetList::Plugin::isListSlot($c, 9), 'and its list');
+  my $p2 = {}; Plugins::PresetList::Settings->handler($c, $p2); is($p2->{slots}[8]{folder}, '', 'shown empty'); is($p2->{slots}[8]{on}, 0);
+  $c->setPreset({ slot => 7, URL => 'file:///t.mp3', text => 'Track', type => 'audio' });
+  Plugins::PresetList::Settings->handler($c, { saveSettings => 1, pref_folder7 => '' });
+  is($pp->get('presets')->[6]{URL}, 'file:///t.mp3', 'a track preset (empty field) is left alone'); }
+# Spotify: few requests (rate limits)
+{ Plugins::PresetList::Spotify::_reset(); @FakeAPI::log = (); @Slim::Utils::Timers::t = ();
+  @FakeAPI::albums = ({ name => 'Folge 1', uri => 'spotify:album:a1', image => 'https://x/1' });
+  my $c2 = bless { id => 2 }, 'FakeClient';
+  my @got; Plugins::PresetList::Spotify::albums($c, 'spotify:artist:A', sub { push @got, 'A' });
+  Plugins::PresetList::Spotify::albums($c, 'spotify:artist:B', sub { push @got, 'B' });
+  Plugins::PresetList::Spotify::albums($c2, 'spotify:artist:A', sub { push @got, 'A2' });
+  is(scalar @FakeAPI::log, 1, 'one artist asked at a time'); is_deeply([ sort @got ], [ 'A', 'A2' ], 'the same artist asked once for all players');
+  $runT->(); is(scalar @FakeAPI::log, 2, 'the next artist after a pause');
+  ok(!grep({ $_->{include} =~ /appears_on/ } @FakeAPI::log), 'never the albums an artist only appears on');
+  ok(!grep({ $_->{limit} > 500 } @FakeAPI::log), 'at most 500 albums');
+  @FakeAPI::log = (); Plugins::PresetList::Spotify::albums($c, 'spotify:artist:A', sub {}, 1); $runT->() for 1 .. 3;
+  is_deeply([ map { $_->{include} } @FakeAPI::log ], [ 'single,compilation' ], 'episode lists: only singles and compilations asked in addition');
+  # empty answers: waits get longer
+  @FakeAPI::albums = (); @FakeAPI::log = (); Plugins::PresetList::Spotify::_reset();
+  my $t0 = CORE::time(); my $asked = sub { local $main::fakeTime = $t0 + $_[0]; @FakeAPI::log = (); Plugins::PresetList::Spotify::cachedAlbums($c, 'spotify:artist:E'); $runT->() for 1 .. 3; scalar @FakeAPI::log };
+  is($asked->(0), 1, 'asked'); is($asked->(30), 0, 'not again within a minute'); is($asked->(70), 1, 'again after a minute');
+  is($asked->(150), 0, 'then not within two minutes'); is($asked->(200), 1, 'again after two');
+  # Spotify's rate limit: nothing asked while it lasts
+  $Slim::Utils::Cache::c{spotty_rate_limit_exceeded} = 1; @FakeAPI::log = (); Plugins::PresetList::Spotify::_reset();
+  Plugins::PresetList::Spotify::albums($c, 'spotify:artist:L', sub {});
+  is(scalar @FakeAPI::log, 0, 'rate limited: not asked'); delete $Slim::Utils::Cache::c{spotty_rate_limit_exceeded};
+  $runT->(); is(scalar @FakeAPI::log, 1, 'asked after the pause'); }
 done_testing;

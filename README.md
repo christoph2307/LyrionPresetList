@@ -110,6 +110,10 @@ Settings**.
    opens its tracks.
 7. **Save**.
 
+To **remove a list**, untick **Show list** (the button then plays its preset
+as before), or empty the field and Save (the preset and its list, filter
+and episode list are removed). The Radio is told at once.
+
 ### Example: "Bibi Blocksberg" on button 3
 
 1. Choose the Radio under Player.
@@ -123,6 +127,11 @@ Settings**.
 - **Knob**: turn to the next or previous album (a "bump" sound at the ends).
 - **Press the knob** or **PLAY**: play the whole album.
 - **Back**: close the list.
+
+Holding a preset button normally saves what is playing on it. On a preset
+that shows a list this is refused (the Radio says so), so the child cannot
+overwrite a list by accident. List presets are changed on the settings page
+only; all other presets are saved by holding the button as usual.
 
 This works from any screen: while something else plays (Spotify too), in a
 menu, from the screensaver, and right after the Radio was switched on.
@@ -163,6 +172,9 @@ The server is only needed to play the album you choose.
   of typing the path.
 - **Spotify presets do nothing**: Spotty must be installed, enabled and
   signed in.
+- **"Rate limit exceeded" from Spotify**: the plugin then pauses and asks
+  again later by itself; the lists fill in a little later. Artists are
+  asked one after another, so many artist lists at once take a while.
 - **The Radio shows a plain list instead of covers**: only the very first
   time, right after setting up a preset, while the covers are being
   prepared.

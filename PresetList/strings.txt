@@ -190,6 +190,10 @@ PLUGIN_PRESETLIST_CACHE_BUTTON
 	EN	Prepare all lists and covers now
 	DE	Alle Listen und Cover jetzt vorbereiten
 
+PLUGIN_PRESETLIST_PROTECTED
+	EN	Preset %s shows a list: set it in the server's Preset Lists settings
+	DE	Preset %s zeigt eine Liste: in den Preset-Listen-Einstellungen des Servers festlegen
+
 PLUGIN_PRESETLIST_CHOOSE
 	EN	Choose folder...
 	DE	Ordner wählen...
