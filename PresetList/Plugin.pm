@@ -88,7 +88,7 @@ my %warmQueued;
 my $originalPlayPreset;
 
 use constant APPLET_NAME    => 'PresetList';
-use constant APPLET_VERSION => '2.0.0';
+use constant APPLET_VERSION => '2.1.0';
 use constant APPLET_PATH    => 'presetlist/PresetListApplet.zip';
 
 sub initPlugin {

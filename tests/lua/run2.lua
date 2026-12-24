@@ -61,7 +61,7 @@ for i = 1, 59 do W.listeners[3]({ getScroll = function() return 1 end }); Timer.
 for i = 1, 59 do W.listeners[3]({ getScroll = function() return -1 end }); Timer.run() end
 assert(#fetched == 60 and #queued == 0, "flipping through 60 covers twice: no download again")
 assert(W.widgets[1].widgets.artwork.value, "cover shown")
-assert(#o4.covers.unpacked <= 16, "only a few unpacked")
+assert(#o4.covers.unpacked == 60 and o4.covers.ramBytes <= 16 * 1024 * 1024, "the whole list held in memory, within 16 MB")
 -- covers no list shows any more are dropped; the cap stops the store
 o4.lists.p[1].data.item_loop = { many[1], many[2] }; o4:_downloadAll(player, server)
 assert(o4.covers.bytes == 2 * 20000 and not o4:_hasCover("/music/c3/cover_240x240_m"), "unused covers dropped")
@@ -69,7 +69,7 @@ local Sys = require("jive.System"); local function freshDir() local d = os.tmpna
 freshDir(); local o5 = setmetatable({}, { __index = A }); o5:init(); queued = {}; fetched = {}
 o5.lists = { p = { [1] = { stamp = "m", data = { view = "covers", cover_style = "large", item_loop = many } } } }
 o5:_downloadAll(player, server); for i = 1, 70 do deliver(1024 * 1024) end
-assert(o5.covers.bytes == 10 * 1024 * 1024 and o5.covers.memBytes == 3 * 1024 * 1024 and #fetched == 14, "10 MB on the flash, then 3 MB in memory, then stops")
+assert(o5.covers.bytes == 40 * 1024 * 1024 and o5.covers.memBytes == 3 * 1024 * 1024 and #fetched == 44, "40 MB on the flash, then 3 MB in memory, then stops")
 -- a failed download does not block the rest
 freshDir(); local o6 = setmetatable({}, { __index = A }); o6:init(); queued = {}; fetched = {}
 o6.lists = { p = { [1] = { stamp = "m", data = { view = "covers", cover_style = "large", item_loop = { many[1], many[2] } } } } }
@@ -81,8 +81,8 @@ local data7 = { list = 1, cmd = "presetlistslot1", view = "covers", cover_style 
 o7:_keep(player, server, 1, data7); for i = 1, 5 do deliver() end
 Timer.run(function(t) return t.ms == 2000 end)
 local f = io.open(dir7 .. "/presetlist/lists.lua"); assert(f, "lists stored on the flash"); f:close()
-local n = 0; for name in require("lfs").dir(dir7 .. "/presetlist/covers") do if name:match("%.img$") then n = n + 1 end end
-assert(n == 3, "covers stored on the flash")
+local n = 0; for name in require("lfs").dir(dir7 .. "/presetlist/covers") do if name:match("%.bmp$") then n = n + 1 elseif name:match("%.img$") then n = 100 end end
+assert(n == 3, "covers stored on the flash, ready to show (no compressed copies)")
 -- the Radio restarts, the server is asleep (no player connected yet)
 local o8 = setmetatable({}, { __index = A }); o8:init(); queued = {}; fetched = {}; Timer.timers = {}
 local savedCall = appletManager.callService
@@ -118,4 +118,16 @@ oa:_keep(player, server, 1, { list = 1, cmd = "c", view = "covers", stamp = "w2"
 deliver(); Timer.run(function(t) return t.ms == 2000 end)
 assert(writes == 2 and coverWrites == 1, "one new album: the list and only its new cover written")
 io.open = realOpen; Sys2.atomicWrite = realWrite
+-- covers from 2.0.0 (compressed on the flash) are made ready once, in the background
+local dirc = freshDir(); local oc = setmetatable({}, { __index = A }); oc:init(); queued = {}; fetched = {}; Timer.timers = {}
+local Surf = require("jive.ui.Surface"); Surf.saveable = false
+oc.lists = { p = { [1] = { stamp = "c", data = { view = "covers", cover_style = "large", item_loop = { many[1], many[2] } } } } }
+oc:_downloadAll(player, server); deliver(); deliver()
+local cu = oc:_allCoverUrls(player); assert(#cu == 2)
+assert(oc:_hasCover(cu[1]) and not oc:_isReady(cu[1]), "old: compressed")
+Surf.saveable = true
+local od = setmetatable({}, { __index = A }); od:init(); od.lists = oc.lists; queued = {}; Timer.timers = {}
+od:_downloadAll(player, server); Timer.run()
+assert(#queued == 0 and od:_isReady(cu[1]) and od:_isReady(cu[2]), "made ready without downloading again")
+assert(not od.covers.index[od:_coverName(cu[1])], "compressed copy removed")
 print("store ok")
