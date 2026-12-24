@@ -212,6 +212,8 @@ sub _fillParams {
 			episodes => Plugins::PresetList::Plugin::episodesText($client, $_),
 			count    => scalar @lines,
 			listing  => $listing->{$_} || [],
+			contents => ($listing->{contents} || {})->{$_},
+			shown    => scalar grep { !$_->{hidden} } @{ ($listing->{contents} || {})->{$_} || [] },
 		}
 	} 1 .. 10 ];
 
@@ -265,7 +267,7 @@ sub _sourceEntries {
 	if ($source eq 'folder') {
 		return Plugins::PresetList::Plugin::folderEntries($preset->{URL}, sub {
 			$cb->([
-				map  { { name => $_->{name}, ($_->{coverid} ? (image => "/music/$_->{coverid}/cover_50x50_o") : ()) } }
+				map  { { name => $_->{name}, type => $_->{type}, ($_->{coverid} ? (image => "/music/$_->{coverid}/cover_50x50_o") : ()) } }
 				grep { $_->{type} =~ /^(?:folder|track|playlist)$/ } @{ $_[0] || [] }
 			]);
 		});
@@ -302,7 +304,27 @@ sub _listEpisodes {
 	my ($client, $slot, $listing, $done) = @_;
 
 	my $text = Plugins::PresetList::Plugin::episodesText($client, $slot);
-	return $done->() unless Plugins::PresetList::Plugin::episodeLines($text);
+
+	# no episode list: for a folder, show what is in it (as the Radio shows it)
+	if (!Plugins::PresetList::Plugin::episodeLines($text)) {
+		my $presets = $serverPrefs->client($client)->get('presets') || [];
+		my $source  = Plugins::PresetList::Plugin::_listSource($presets->[$slot - 1]) || '';
+		return $done->() unless $source eq 'folder';
+
+		# only what the server has read already: opening the page does not
+		# wake sleeping disks (folders are read on Save, rescan or Prepare)
+		my $entries = Plugins::PresetList::Plugin::_cachedEntries($presets->[$slot - 1]->{URL});
+		my $filter  = Plugins::PresetList::Plugin::nameFilter($client, $slot);
+		$listing->{contents}{$slot} = [ map {
+			{
+				name   => $_->{name},
+				type   => $_->{type},
+				hidden => $filter->($_->{name}) ? 0 : 1,
+				($_->{coverid} ? (image => "/music/$_->{coverid}/cover_50x50_o") : ()),
+			}
+		} grep { ($_->{type} // '') =~ /^(?:folder|track|playlist)$/ } @{ $entries || [] } ];
+		return $done->();
+	}
 
 	_sourceEntries($client, $slot, 1, sub {
 		my $entries = shift || [];

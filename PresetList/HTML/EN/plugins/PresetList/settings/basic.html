@@ -118,7 +118,24 @@
 		[% FOREACH s = slots %]
 		<details style="margin-bottom: 8px;">
 			<summary>[% "PLUGIN_PRESETLIST_PRESET" | string %] [% s.num %][% IF s.text %]: [% s.text | html %][% END %]
-				[% IF s.count %]([% s.count %])[% END %]</summary>
+				[% IF s.count %]([% s.count %])[% ELSIF s.contents.defined %]([% s.shown %])[% END %]</summary>
+			[% IF s.contents.defined %]
+			<div style="margin: 4px 0;"><b>[% "PLUGIN_PRESETLIST_CONTENTS" | string %]</b></div>
+			[% IF s.contents.size %]
+			<table>
+				[% FOREACH e = s.contents %]
+				<tr[% IF e.hidden %] style="color: #999;"[% END %]>
+					<td>[% IF e.image %]<img src="[% e.image | html %]" width="40" height="40" alt="" />[% END %]</td>
+					<td>[% e.name | html %]</td>
+					<td style="color: #888;">[% IF e.type == 'folder' %]&#128193;[% ELSIF e.type == 'playlist' %][% "PLUGIN_PRESETLIST_PLAYLIST" | string %][% END %]</td>
+					<td style="color: #888;">[% IF e.hidden %][% "PLUGIN_PRESETLIST_HIDDEN" | string %][% END %]</td>
+				</tr>
+				[% END %]
+			</table>
+			[% ELSE %]
+			<div>[% "PLUGIN_PRESETLIST_EMPTY_FOLDER" | string %]</div>
+			[% END %]
+			[% END %]
 			[% IF s.listing.size %]
 			<table>
 				<tr>

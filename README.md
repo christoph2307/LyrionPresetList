@@ -110,6 +110,10 @@ Settings**.
    opens its tracks.
 7. **Save**.
 
+For a folder preset without an episode list, its section under Episode
+lists shows what is in the folder, in the order the Radio shows it, with
+the entries the filter hides greyed out.
+
 To **remove a list**, untick **Show list** (the button then plays its preset
 as before), or empty the field and Save (the preset and its list, filter
 and episode list are removed). The Radio is told at once.

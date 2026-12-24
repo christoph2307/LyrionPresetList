@@ -157,6 +157,9 @@ $sp->set(presets => [ { URL => $books, text => 'Books', type => 'audio' } ]);
 $Slim::Control::Request::loop = [ { type => 'track', filename => 'Intro.mp3', url => "$books/Intro.mp3", coverid => 'i' }, { type => 'track', filename => 'B.mp3', url => "$books/B.mp3", coverid => 'b' } ];
 $Slim::Control::Request::subs{'rescan,done'}->(); $runT->();
 $r = FakeReq->new({ slot => 1 }); $chk->($r); is($r->{r}{count}, 1, 'folder entries filtered too');
+{ my $pc = {}; Plugins::PresetList::Settings->handler($c, $pc); my $ct = $pc->{slots}[0]{contents};
+  is_deeply([ map { [ $_->{name}, $_->{hidden} ] } @{ $ct || [] } ], [ [ 'T:Intro.mp3', 1 ], [ 'T:B.mp3', 0 ] ], 'settings page: folder contents shown, filtered ones marked');
+  is($pc->{slots}[0]{shown}, 1, 'count of what the Radio shows'); ok(!defined $pc->{slots}[1]{contents}, 'not for other presets'); }
 # an empty Spotify answer is retried soon, not kept for hours
 $sp->set(presets => [ { URL => 'spotify:artist:Empty1', text => 'E', type => 'playlist' } ]); @FakeAPI::albums = (); Plugins::PresetList::Spotify::clearCache();
 $r = FakeReq->new({ slot => 1 }); $chk->($r); $runT->() for 1 .. 5; my $before = $FakeAPI::albumCalls;

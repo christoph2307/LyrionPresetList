@@ -194,6 +194,22 @@ PLUGIN_PRESETLIST_PROTECTED
 	EN	Preset %s shows a list: set it in the server's Preset Lists settings
 	DE	Preset %s zeigt eine Liste: in den Preset-Listen-Einstellungen des Servers festlegen
 
+PLUGIN_PRESETLIST_CONTENTS
+	EN	In this folder, in the order the Radio shows it (no episode list):
+	DE	In diesem Ordner, in der Reihenfolge, in der das Radio ihn zeigt (keine Episodenliste):
+
+PLUGIN_PRESETLIST_HIDDEN
+	EN	hidden by the filter
+	DE	vom Filter ausgeblendet
+
+PLUGIN_PRESETLIST_PLAYLIST
+	EN	playlist
+	DE	Playlist
+
+PLUGIN_PRESETLIST_EMPTY_FOLDER
+	EN	The folder is empty (or not read yet: Save once, or click Prepare all lists and covers now).
+	DE	Der Ordner ist leer (oder noch nicht gelesen: einmal Speichern, oder Alle Listen und Cover jetzt vorbereiten).
+
 PLUGIN_PRESETLIST_CHOOSE
 	EN	Choose folder...
 	DE	Ordner wählen...
