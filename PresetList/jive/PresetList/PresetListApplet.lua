@@ -458,14 +458,21 @@ end
 -- the file name of a cover url (without extension): two 32-bit hashes.
 -- "<name>.bmp" is the cover ready to show (unpacked, at its size),
 -- "<name>.img" the compressed one as downloaded (only if no room for .bmp)
+-- Four 16-bit hashes: all numbers stay small (below 2^22), because the
+-- Radio's Lua cannot format larger ones as hex (they come out as 0, so all
+-- covers had the same name).
+local HASH_MUL = { 31, 37, 41, 43 }
+local HASH_MOD = { 65521, 65519, 65497, 65479 }
+
 function _hash(url)
-	local a, b = 5381, 0
+	local h = { 7, 11, 13, 17 }
 	for i = 1, #url do
 		local c = string.byte(url, i)
-		a = (a * 33 + c) % 4294967296
-		b = (c + b * 65599) % 4294967296
+		for k = 1, 4 do
+			h[k] = (h[k] * HASH_MUL[k] + c + k) % HASH_MOD[k]
+		end
 	end
-	return string.format("%08x%08x", a, b)
+	return string.format("%04x%04x%04x%04x", h[1], h[2], h[3], h[4])
 end
 
 function _coverName(url)

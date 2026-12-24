@@ -140,4 +140,26 @@ do
 	assert(#Window.created == nW + 1 and Window.created[#Window.created].brief, "and the Radio says why")
 	assert(h[2](oh, { getAction = function() return "set_preset_5" end }) == 1, "other presets: saved as usual")
 end
+-- like the Radio: hex of numbers of 2^31 and more comes out as 0
+do
+	local realFormat = string.format
+	string.format = function(fmt, ...)
+		local args = { ... }
+		if fmt:find("x") then
+			for i, v in ipairs(args) do
+				if type(v) == "number" and v >= 2147483648 then args[i] = 0 end
+			end
+		end
+		return realFormat(fmt, unpack(args))
+	end
+	local seen, n = {}, 0
+	for i = 1, 2000 do
+		local name = A._hash("/music/" .. string.rep("ab", i % 7) .. i .. "/cover_240x240_m")
+		assert(name ~= "0000000000000000", "no zero name")
+		assert(not seen[name], "every cover its own file: " .. name)
+		seen[name] = true
+	end
+	assert(A._hash("/imageproxy/https%3A%2F%2Fi.scdn.co%2Fimage%2Fab67/image_240x240_m.jpg") ~= A._hash("/imageproxy/https%3A%2F%2Fi.scdn.co%2Fimage%2Fab68/image_240x240_m.jpg"))
+	string.format = realFormat
+end
 print("store ok")
