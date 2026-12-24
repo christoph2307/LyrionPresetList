@@ -1,0 +1,191 @@
+PLUGIN_PRESETLIST
+	EN	Preset Lists
+	DE	Preset-Listen
+
+PLUGIN_PRESETLIST_DESC
+	EN	Lets a preset button show the contents of its folder or playlist as a list, so you can pick one item to play, instead of playing everything.
+	DE	Eine Preset-Taste zeigt den Inhalt ihres Ordners oder ihrer Wiedergabeliste als Liste an, aus der man einen Eintrag zum Abspielen wählt, statt alles abzuspielen.
+
+PLUGIN_PRESETLIST_SLOTS
+	EN	Preset buttons that show a list
+	DE	Preset-Tasten, die eine Liste zeigen
+
+PLUGIN_PRESETLIST_SLOTS_DESC
+	EN	Folder, Spotify artist or series: pick or type a folder of your music library, or paste a Spotify artist link (Spotify app: Share > Copy link to artist), or type a series title such as Bibi Blocksberg to find it as a Spotify artist (Spotify needs the Spotty plugin). On Save it is stored on that preset of the player above. Show list: the preset button opens the list instead of playing everything; unticked presets play straight away as before. Filter: comma-separated words; only names containing one of them are shown; a word starting with - hides names containing it. Example: Folge, -Kinofilm. Emptying the folder field leaves the preset as it is.
+	DE	Ordner, Spotify-Künstler oder Serie: einen Ordner der Musiksammlung wählen oder eintippen, oder einen Spotify-Künstlerlink einfügen (Spotify-App: Teilen > Link zum Künstler kopieren), oder einen Serientitel wie Bibi Blocksberg eintippen, um ihn als Spotify-Künstler zu finden (Spotify braucht das Plugin Spotty). Beim Speichern wird er auf diesem Preset des oben gewählten Players gespeichert. Liste zeigen: die Preset-Taste öffnet die Liste, statt alles abzuspielen; nicht angekreuzte Presets spielen wie bisher direkt. Filter: Wörter mit Komma getrennt; nur Namen, die eines davon enthalten, werden gezeigt; ein Wort mit - davor blendet Namen aus, die es enthalten. Beispiel: Folge, -Kinofilm. Ein geleertes Ordnerfeld lässt das Preset unverändert.
+
+PLUGIN_PRESETLIST_PLAYER
+	EN	Player
+	DE	Player
+
+PLUGIN_PRESETLIST_PLAYER_DESC
+	EN	Presets belong to each player. Choose the player whose presets you want to set (e.g. your Squeezebox Radio). Everything on this page except the "Big covers" options is set per player, for each of its preset buttons.
+	DE	Presets gehören zu jedem Player. Wählen Sie den Player, dessen Presets Sie setzen möchten (z. B. Ihr Squeezebox Radio). Alles auf dieser Seite außer den Optionen für große Cover gilt pro Player, für jede seiner Preset-Tasten.
+
+PLUGIN_PRESETLIST_NO_PLAYER
+	EN	No player is connected. Switch on your player, then reload this page.
+	DE	Kein Player verbunden. Schalten Sie Ihren Player ein und laden Sie diese Seite neu.
+
+PLUGIN_PRESETLIST_FOLDER
+	EN	Folder, Spotify artist or series
+	DE	Ordner, Spotify-Künstler oder Serie
+
+PLUGIN_PRESETLIST_SHOW_LIST
+	EN	Show list
+	DE	Liste zeigen
+
+PLUGIN_PRESETLIST_NOW_SAVED
+	EN	Saved on the preset now
+	DE	Derzeit auf dem Preset
+
+PLUGIN_PRESETLIST_NOT_A_FOLDER
+	EN	Preset %s: "%s" is not a folder on the server, not saved.
+	DE	Preset %s: "%s" ist kein Ordner auf dem Server, nicht gespeichert.
+
+PLUGIN_PRESETLIST_PRESET
+	EN	Preset
+	DE	Preset
+
+PLUGIN_PRESETLIST_EMPTY_SLOT
+	EN	(empty)
+	DE	(leer)
+
+PLUGIN_PRESETLIST_PLAY_ALL
+	EN	Play all
+	DE	Alle abspielen
+
+PLUGIN_PRESETLIST_NOTHING
+	EN	No preset is set to show a list. Choose them in Settings > Advanced > Plugins > Preset Lists.
+	DE	Keine Preset-Taste zeigt eine Liste. Wählen Sie sie unter Einstellungen > Erweitert > Plugins > Preset-Listen.
+
+PLUGIN_PRESETLIST_EMPTY
+	EN	This folder is empty.
+	DE	Dieser Ordner ist leer.
+
+PLUGIN_PRESETLIST_NO_LIST
+	EN	Preset %s cannot be shown as a list.
+	DE	Preset %s kann nicht als Liste gezeigt werden.
+
+PLUGIN_PRESETLIST_OPEN_IN_APPS
+	EN	Install Preset Lists in Settings > Advanced > Applet Installer, or open My Apps > Preset Lists.
+	DE	Installieren Sie Preset-Listen unter Einstellungen > Erweitert > Applet-Installer, oder öffnen Sie Meine Apps > Preset-Listen.
+
+PLUGIN_PRESETLIST_APPLET_DESC
+	EN	Preset keys show the list of the folder or playlist saved on them (for the presets ticked in the server plugin Preset Lists).
+	DE	Preset-Tasten zeigen die Liste des darauf gespeicherten Ordners oder der Wiedergabeliste (für die im Server-Plugin Preset-Listen gewählten Presets).
+
+PLUGIN_PRESETLIST_BIGCOVERS
+	EN	Big covers on the Squeezebox Radio
+	DE	Große Cover auf dem Squeezebox Radio
+
+PLUGIN_PRESETLIST_BIGCOVERS_DESC
+	EN	If a preset holds albums (subfolders, or a Spotify artist's albums) or single files (e.g. audio books) with covers, the Radio shows them one at a time with a big cover; turn the knob to flip through, PLAY plays the album or file. Needs the Preset Lists applet on the Radio, version 1.1.0 or newer.
+	DE	Enthält ein Preset Alben (Unterordner oder die Alben eines Spotify-Künstlers) oder einzelne Dateien (z. B. Hörbücher) mit Cover, zeigt das Radio sie einzeln mit großem Cover; Drehknopf zum Blättern, PLAY spielt das Album oder die Datei. Braucht das Applet Preset-Listen auf dem Radio, ab Version 1.1.0.
+
+PLUGIN_PRESETLIST_BIGCOVERS_LABEL
+	EN	Show albums as big covers
+	DE	Alben als große Cover zeigen
+
+PLUGIN_PRESETLIST_FILTER
+	EN	Filter
+	DE	Filter
+
+PLUGIN_PRESETLIST_STYLE_LARGE
+	EN	Cover only, as large as the screen allows
+	DE	Nur das Cover, so groß wie möglich
+
+PLUGIN_PRESETLIST_STYLE_TITLED
+	EN	Smaller cover with title
+	DE	Kleineres Cover mit Titel
+
+PLUGIN_PRESETLIST_PRESS_PLAY
+	EN	Pressing the knob plays the whole album
+	DE	Drücken des Drehknopfs spielt das ganze Album
+
+PLUGIN_PRESETLIST_PRESS_OPEN
+	EN	Pressing the knob opens the album's tracks
+	DE	Drücken des Drehknopfs öffnet die Titel des Albums
+
+PLUGIN_PRESETLIST_SPOTIFY_ARTIST_ONLY
+	EN	Preset %s: only Spotify artists are supported (an artist's albums are listed), not saved.
+	DE	Preset %s: nur Spotify-Künstler werden unterstützt (ihre Alben werden gelistet), nicht gespeichert.
+
+PLUGIN_PRESETLIST_SPOTTY_MISSING
+	EN	Preset %s: Spotify needs the Spotty plugin, installed and enabled; not saved.
+	DE	Preset %s: Spotify braucht das Plugin Spotty, installiert und aktiviert; nicht gespeichert.
+
+PLUGIN_PRESETLIST_EPISODES
+	EN	Episode lists
+	DE	Folgenlisten
+
+PLUGIN_PRESETLIST_EPISODES_DESC
+	EN	Your own list per preset: one episode per line, in the order the Radio shows them. Only the listed episodes are shown (the filter is then not used). A line can be the album's name, or just its number (12, or Folge 12), or words from its title. Lines starting with # are ignored. Write the list yourself, or tick "Fill in all albums" and Save to have it filled with all albums of the artist or folder. To drop episodes, tick Remove next to them and Save (or delete their lines). Empty the list to show all albums again.
+	DE	Eine eigene Liste pro Preset: eine Folge pro Zeile, in der Reihenfolge, in der das Radio sie zeigt. Nur die gelisteten Folgen werden gezeigt (der Filter wird dann nicht benutzt). Eine Zeile kann der Name des Albums sein, oder nur seine Nummer (12, oder Folge 12), oder Wörter aus seinem Titel. Zeilen mit # am Anfang werden ignoriert. Die Liste selbst schreiben, oder "Alle Alben eintragen" ankreuzen und Speichern, um sie mit allen Alben des Künstlers oder Ordners zu füllen. Um Folgen wegzulassen, Entfernen daneben ankreuzen und Speichern (oder ihre Zeilen löschen). Liste leeren, um wieder alle Alben zu zeigen.
+
+PLUGIN_PRESETLIST_GENERATE
+	EN	Fill in all albums on Save (replaces this list)
+	DE	Beim Speichern alle Alben eintragen (ersetzt diese Liste)
+
+PLUGIN_PRESETLIST_REMOVE
+	EN	Remove
+	DE	Entfernen
+
+PLUGIN_PRESETLIST_ALBUM
+	EN	Shown as
+	DE	Gezeigt als
+
+PLUGIN_PRESETLIST_LINE
+	EN	Line in the list
+	DE	Zeile der Liste
+
+PLUGIN_PRESETLIST_NOT_FOUND
+	EN	not found
+	DE	nicht gefunden
+
+PLUGIN_PRESETLIST_ARTIST_NOT_FOUND
+	EN	Preset %s: no folder and no Spotify artist "%s" found, not saved.
+	DE	Preset %s: kein Ordner und kein Spotify-Künstler "%s" gefunden, nicht gespeichert.
+
+PLUGIN_PRESETLIST_GENERATE_NOTHING
+	EN	Preset %s: nothing to fill in. Save a folder or Spotify artist on the preset first.
+	DE	Preset %s: nichts einzutragen. Zuerst einen Ordner oder Spotify-Künstler auf dem Preset speichern.
+
+PLUGIN_PRESETLIST_NO_ANSWER
+	EN	Spotify did not answer in time; some changes may show only after reloading this page.
+	DE	Spotify hat nicht rechtzeitig geantwortet; manche Änderungen erscheinen eventuell erst nach dem Neuladen dieser Seite.
+
+PLUGIN_PRESETLIST_CACHE
+	EN	Prepared lists and covers
+	DE	Vorbereitete Listen und Cover
+
+PLUGIN_PRESETLIST_CACHE_DESC
+	EN	The server prepares the lists and covers of all list presets in advance and keeps them, also across restarts. Radios with the add-on get changes automatically. Use the button to prepare everything again from scratch, e.g. after new albums on Spotify or new covers in your folders. It also saves this page.
+	DE	Der Server bereitet die Listen und Cover aller Listen-Presets vor und behält sie, auch über einen Neustart. Radios mit dem Add-on bekommen Änderungen automatisch. Mit dem Knopf wird alles neu vorbereitet, z. B. nach neuen Alben auf Spotify oder neuen Covern in Ihren Ordnern. Er speichert auch diese Seite.
+
+PLUGIN_PRESETLIST_CACHE_FOLDERS
+	EN	Folders
+	DE	Ordner
+
+PLUGIN_PRESETLIST_CACHE_SPOTIFY
+	EN	Spotify lists
+	DE	Spotify-Listen
+
+PLUGIN_PRESETLIST_CACHE_COVERS
+	EN	Covers ready
+	DE	Cover fertig
+
+PLUGIN_PRESETLIST_CACHE_WAITING
+	EN	waiting
+	DE	wartend
+
+PLUGIN_PRESETLIST_CACHE_BUSY
+	EN	preparing in the background, reload the page to see progress
+	DE	wird im Hintergrund vorbereitet, Seite neu laden für den Fortschritt
+
+PLUGIN_PRESETLIST_CACHE_STARTED
+	EN	Preparing all lists and covers again. The Radios get the new lists automatically when they are ready.
+	DE	Alle Listen und Cover werden neu vorbereitet. Die Radios bekommen die neuen Listen automatisch, sobald sie fertig sind.
+
+PLUGIN_PRESETLIST_CACHE_BUTTON
+	EN	Prepare all lists and covers now
+	DE	Alle Listen und Cover jetzt vorbereiten
