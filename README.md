@@ -172,6 +172,9 @@ The server is only needed to play the album you choose.
   of typing the path.
 - **Spotify presets do nothing**: Spotty must be installed, enabled and
   signed in.
+- **"Rate limit exceeded" from Spotify**: the plugin then pauses and asks
+  again later by itself; the lists fill in a little later. Artists are
+  asked one after another, so many artist lists at once take a while.
 - **The Radio shows a plain list instead of covers**: only the very first
   time, right after setting up a preset, while the covers are being
   prepared.

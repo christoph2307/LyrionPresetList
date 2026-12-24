@@ -120,9 +120,15 @@ shows the artist's albums:
 
 Only the artist's own albums are listed: no singles, compilations or albums
 they only appear on. They are sorted by name with numbers in order ("Folge 2"
-before "Folge 10"). Covers come through this server's image proxy. The list is
-cached for 6 hours per player; the first press after a server start may show
-the plain list while the albums load.
+before "Folge 10"). Covers come through this server's image proxy. For episode
+lists, singles and compilations are looked at too.
+
+Spotify allows only a few requests in a short time. So the albums of an
+artist are kept for 12 hours (for all players together) and refreshed in the
+background; artists are asked one after another with a pause between them;
+and after an empty answer or Spotify's "rate limit exceeded" the plugin waits
+longer each time (1, 2, 4 ... minutes, at most an hour). A new artist list
+may therefore take a few seconds to fill.
 
 The filter also works for folder presets (on the names of the subfolders and
 files directly in the preset folder).
