@@ -37,7 +37,19 @@ Transporter) show the list as a normal menu.
 
 ### 1. The server plugin
 
-Download this repository (Code > Download ZIP) and copy the `PresetList`
+**Through Lyrion's plugin list (recommended).** In the server's web
+interface go to Settings > Manage Plugins, scroll to **Additional
+Repositories**, add
+
+```
+https://raw.githubusercontent.com/christoph2307/LyrionPresetList/main/repo.xml
+```
+
+and click Apply. "Preset Lists" then appears among the plugins you can
+install; tick it, Apply, and restart the server when asked. Updates show up
+there too.
+
+**Or by hand.** Download this repository (Code > Download ZIP) and copy the `PresetList`
 folder into the server's folder for manually installed plugins. The result
 must be `.../Plugins/PresetList/install.xml`.
 
@@ -120,9 +132,13 @@ menu, from the screensaver, and right after the Radio was switched on.
 The lists rarely change, so everything is prepared in advance:
 
 - **On the Radio**: the add-on stores the lists of all presets and every
-  cover of every list on the Radio's own flash (up to 10 MB, about 500
-  covers at 240 x 240), and reads them back when the Radio starts. Opening
-  a list and turning through it never waits for the server. Covers are
+  cover of every list on the Radio's own flash, and reads them back when
+  the Radio starts. The Radio is a slow device, so every cover is unpacked
+  and sized once, right after it is downloaded, and stored ready to show
+  (up to 40 MB, about 180 covers at 240 x 240; beyond that compressed).
+  When a list opens, all its covers are loaded from the flash into memory
+  in the background (up to 16 MB). Turning the knob never unpacks, scales
+  or downloads anything, and never waits for the server. Covers are
   written once; only new ones are added, and those no list shows any more
   are deleted.
 - **Changes** are pushed by the server: when you save the settings, change a
@@ -168,6 +184,11 @@ The server is only needed to play the album you choose.
   cd PresetList/jive/PresetList && zip -X ../PresetListApplet.zip PresetListMeta.lua PresetListApplet.lua
   ```
 
+- Releasing: bump `<version>` in `PresetList/install.xml` (and
+  `APPLET_VERSION` in `Plugin.pm` when the add-on changed), build
+  `release/PresetList-<version>.zip` with the plugin's files at the root
+  (`cd PresetList && zip -qrX ../release/PresetList-<version>.zip .`), and put
+  the version, address and `sha1sum` of the zip into `repo.xml`.
 - `tests/perl`: tests of the server plugin against stubs of the server
   (`cd tests/perl && perl -I. test.pl`).
 - `tests/lua`: tests of the Radio add-on against stubs of SqueezePlay

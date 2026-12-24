@@ -170,10 +170,13 @@ The lists rarely change, so they are prepared in advance and kept:
   small images (Spotify covers as JPEG) and never scales big ones itself.
   If the server's web pages need a password, this does not work (the log
   says so); the covers are then resized on the first look.
-- **On the Radio (add-on 2.0.0):** the Radio stores the lists of all presets
-  and every cover of every list on its own flash (up to 10 MB, about 500
-  covers; beyond that up to 3 MB more in memory), and reads them back when
-  it starts. A preset key opens its list and covers from there at once:
+- **On the Radio (add-on 2.1.0):** the Radio stores the lists of all presets
+  and every cover of every list on its own flash, and reads them back when
+  it starts. Every cover is unpacked and sized once, right after it is
+  downloaded, and stored ready to show (up to 40 MB, about 180 covers at
+  240 x 240; beyond that compressed, then up to 3 MB in memory). When a
+  list opens, all its covers are loaded from the flash into memory in the
+  background. A preset key opens its list and covers from there at once:
   without asking the server, while the server's disks are asleep, while
   something else plays (Spotify too), in any menu, and right after the
   Radio was switched on. The server is only needed to play the album you
@@ -189,9 +192,8 @@ The lists rarely change, so they are prepared in advance and kept:
   Radios get the new lists automatically when they are ready.
 - **Big covers** fill the screen's height (240 x 240 on the Radio), so the
   whole cover is visible.
-- **Turning the knob:** every cover appears at once; the next four in the
-  direction you turn are unpacked ahead. Only when you spin the knob very
-  fast are the covers on the way skipped.
+- **Turning the knob:** every cover appears at once, also when you spin
+  the knob fast: nothing is unpacked or scaled while turning.
 
 If you press a preset before its list is ready (just after installing), the
 Radio shows the plain list that one time.

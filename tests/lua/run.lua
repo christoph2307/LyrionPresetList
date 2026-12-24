@@ -52,15 +52,19 @@ w.actions.back(); assert(not w.shown)
 calls = {}; Timer.timers = {}; local nWin = #Window.created
 press(4); w = Window.created[#Window.created]; assert(#Window.created == nWin + 1 and w.shown and img(w.widgets[2]), "opens at once with its cover")
 assert(param(calls.req, "stamp") == "s1"); answer({ data = { list = 1, same = 1, stamp = "s1" } }); assert(w.shown)
--- fast turning: covers not unpacked yet wait until the knob rests
-obj.covers.unpacked = {}; Timer.timers = {}; d = Surface.decoded
-F.ticks = 10000; w.listeners[3](ev(1)); assert(w.widgets[1].value == "Folge 2" and Surface.decoded == d + 1 and img(w.widgets[2]) == "jpg:/music/c2/cover_120x120_m", "one turn: cover at once, even if not unpacked yet")
-obj.covers.unpacked = {}; Timer.timers = {}; d = Surface.decoded
-F.ticks = 20000; w.listeners[3](ev(-1)); local d1 = Surface.decoded
-F.ticks = 20010; w.listeners[3](ev(-1)); F.ticks = 20020; w.listeners[3](ev(1))
-assert(Surface.decoded == d1 and w.widgets[2].value == nil, "turning fast: nothing unpacked on the way")
-Timer.run(function(t) return t.ms == 80 end); assert(Surface.decoded == d1 + 1 and img(w.widgets[2]) == "jpg:/music/c2/cover_120x120_m", "the cover where the knob stops")
-F.ticks = 30000
+-- covers are stored ready to show: turning never unpacks or scales anything
+local lfs = require("lfs"); local nbmp = 0
+for name in lfs.dir(os.getenv("PL_USERDIR") .. "/presetlist/covers") do if name:match("%.bmp$") then nbmp = nbmp + 1 end end
+assert(nbmp >= 2, "covers stored on the flash ready to show")
+obj.covers.unpacked = {}; obj.covers.ramBytes = 0; Timer.timers = {}; local sc = Surface.scaled
+w.listeners[3](ev(1)); assert(w.widgets[1].value == "Folge 2" and img(w.widgets[2]) == "jpg:/music/c2/cover_120x120_m", "cover at once, read from the flash")
+w.listeners[3](ev(-1)); w.listeners[3](ev(1)); w.listeners[3](ev(-1)); w.listeners[3](ev(1))
+assert(img(w.widgets[2]) == "jpg:/music/c2/cover_120x120_m", "turning fast: every cover at once")
+assert(Surface.scaled == sc, "nothing scaled on the device while turning")
+-- the whole list is loaded into memory in the background
+Timer.run(); local all = true
+for _, u in ipairs({ "/music/c1/cover_120x120_m", "/music/c2/cover_120x120_m" }) do if not obj:_isUnpacked(u) then all = false end end
+assert(all, "all covers of the list in memory")
 -- the server's list changed: open view updated, same album kept
 calls = {}; Timer.timers = {}; press(4); w = Window.created[#Window.created]; deliver()
 w.listeners[3](ev(1)); assert(w.widgets[1].value == "Folge 2")

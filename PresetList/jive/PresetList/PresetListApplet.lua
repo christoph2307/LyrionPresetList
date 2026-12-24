@@ -65,12 +65,10 @@ local START_DELAY_MS    = 5000       -- follow the player's lists this long afte
 local FOLLOW_DELAY_MS   = 3000       -- and after another player is chosen
 local PRELOAD_GAP_MS    = 500        -- between two lists while fetching
 local CHANNEL           = "/slim/presetlistchanges/"
-local FAST_MS           = 60         -- knob events closer than this: turning fast
-local SETTLE_MS         = 80         -- then unpack the cover once the knob rests this long
-local AHEAD             = 4          -- covers unpacked ahead in the direction of turning
-local AHEAD_TICK_MS     = 30         -- one of them per tick, so the knob stays quick
-local UNPACKED_KEEP     = 16         -- covers kept unpacked (115 to 230 kB each)
-local DISK_MAX_BYTES    = 10 * 1024 * 1024  -- covers stored on the flash (about 500 at 240 x 240)
+local LOAD_TICK_MS      = 20         -- an open list's covers: one read from the flash per tick
+local CONVERT_TICK_MS   = 50         -- older compressed covers: one made ready per tick
+local RAM_MAX_BYTES     = 16 * 1024 * 1024  -- ready covers held in memory (about 70 at 240 x 240)
+local DISK_MAX_BYTES    = 40 * 1024 * 1024  -- covers stored on the flash, ready to show
 local MEM_MAX_BYTES     = 3 * 1024 * 1024   -- if the flash is full: kept in memory instead
 local DOWNLOAD_TIMEOUT  = 60000      -- give up on one cover after this long (sleeping disks)
 local SAVE_DELAY_MS     = 2000       -- write the lists to the flash this long after a change
@@ -454,37 +452,46 @@ function _dir(self)
 	return self.dirPath or nil
 end
 
--- a file name for a cover url: two 32-bit hashes
-function _coverName(url)
+-- the file name of a cover url (without extension): two 32-bit hashes.
+-- "<name>.bmp" is the cover ready to show (unpacked, at its size),
+-- "<name>.img" the compressed one as downloaded (only if no room for .bmp)
+function _hash(url)
 	local a, b = 5381, 0
 	for i = 1, #url do
 		local c = string.byte(url, i)
 		a = (a * 33 + c) % 4294967296
 		b = (c + b * 65599) % 4294967296
 	end
-	return string.format("%08x%08x.img", a, b)
+	return string.format("%08x%08x", a, b)
 end
 
-function _coverPath(self, url)
+function _coverName(url)
+	return _hash(url) .. ".img"
+end
+
+function _coverPath(self, url, ext)
 	local dir = self:_dir()
-	return dir and (dir .. "/covers/" .. _coverName(url))
+	return dir and (dir .. "/covers/" .. _hash(url) .. (ext or ".img"))
+end
+
+-- the size a cover url asks for (cover_240x240_m)
+local function _urlSize(url)
+	return tonumber(string.match(url, "_(%d+)x%d+_%w*[^/]*$"))
+end
+
+function _isReady(self, url)
+	return self.covers.index[_hash(url) .. ".bmp"] ~= nil
 end
 
 function _hasCover(self, url)
-	return self.covers.index[_coverName(url)] ~= nil or self.covers.mem[url] ~= nil
+	local h = _hash(url)
+	local index = self.covers.index
+	return index[h .. ".bmp"] ~= nil or index[h .. ".img"] ~= nil or self.covers.mem[url] ~= nil
 end
 
-function _readCover(self, url)
-	local store = self.covers
-	if store.mem[url] then
-		return store.mem[url]
-	end
-	if not store.index[_coverName(url)] then
-		return nil
-	end
-	local f = io.open(self:_coverPath(url), "rb")
+local function _readFile(path)
+	local f = path and io.open(path, "rb")
 	if not f then
-		store.index[_coverName(url)] = nil
 		return nil
 	end
 	local data = f:read("*a")
@@ -492,8 +499,96 @@ function _readCover(self, url)
 	return data
 end
 
--- keep a downloaded cover: on the flash, or in memory if the flash is full
+-- the stored cover: data, and whether it is ready (unpacked) or compressed
+function _readCover(self, url)
+	local store = self.covers
+	local h = _hash(url)
+
+	if store.index[h .. ".bmp"] then
+		local data = _readFile(self:_coverPath(url, ".bmp"))
+		if data then
+			return data, true
+		end
+		store.index[h .. ".bmp"] = nil
+	end
+	if store.mem[url] then
+		return store.mem[url], false
+	end
+	if store.index[h .. ".img"] then
+		local data = _readFile(self:_coverPath(url, ".img"))
+		if data then
+			return data, false
+		end
+		store.index[h .. ".img"] = nil
+	end
+	return nil
+end
+
+-- unpack a compressed cover once, at its size, and store it on the flash
+-- ready to show; true if done
+function _prepareCover(self, url, data)
+	local store = self.covers
+	local path  = self:_coverPath(url, ".bmp")
+	if not path or self.diskFull or self.readyFull then
+		return false
+	end
+
+	local ok, image = pcall(Surface.loadImageData, Surface, data, #data)
+	if not ok or not image then
+		return false
+	end
+	local w, h = image:getSize()
+	if w == 0 or h == 0 then
+		return false
+	end
+	local size = _urlSize(url)
+	if size and w ~= size and h ~= size then
+		image = image:rotozoom(0, size / w, 1)
+	end
+	if not image.saveBMP then
+		self.readyFull = true    -- this Radio cannot store them unpacked
+		return false
+	end
+
+	local saved = pcall(image.saveBMP, image, path .. ".part")
+	local bytes = saved and lfs.attributes(path .. ".part", "size") or 0
+
+	if bytes > 0 and store.bytes + bytes <= DISK_MAX_BYTES and os.rename(path .. ".part", path) then
+		local name = _hash(url)
+		store.index[name .. ".bmp"] = bytes
+		store.bytes = store.bytes + bytes
+		-- the compressed one is not needed any more
+		if store.index[name .. ".img"] then
+			self:_dropCover(name .. ".img")
+		end
+		if store.mem[url] then
+			store.memBytes = store.memBytes - #store.mem[url]
+			store.mem[url] = nil
+		end
+		return true
+	end
+
+	pcall(os.remove, path .. ".part")
+	if not saved then
+		self.readyFull = true
+		log:warn("cannot store covers ready to show: keeping them compressed")
+	elseif bytes == 0 then
+		self.diskFull = true
+		log:warn("cannot write covers to the flash any more")
+	else
+		self.readyFull = true
+		log:warn("flash store full (", store.bytes, " bytes): further covers kept compressed")
+	end
+	return false
+end
+
+-- keep a downloaded cover: ready to show on the flash; if there is no room
+-- for that, compressed on the flash, or else in memory
 function _storeCover(self, url, data)
+	if self:_prepareCover(url, data) then
+		return true
+	end
+
 	local store = self.covers
 	local name  = _coverName(url)
 	local path  = self:_coverPath(url)
@@ -608,7 +703,9 @@ function _downloadAll(self, player, server)
 
 	local usedNames = {}
 	for url in pairs(used) do
-		usedNames[_coverName(url)] = true
+		local h = _hash(url)
+		usedNames[h .. ".img"] = true
+		usedNames[h .. ".bmp"] = true
 	end
 	for name in pairs(store.index) do
 		if not usedNames[name] then
@@ -623,6 +720,7 @@ function _downloadAll(self, player, server)
 	end
 
 	self.storeFull   = false
+	self.readyFull   = false
 	self.downloadRun = (self.downloadRun or 0) + 1
 	local run = self.downloadRun
 	local i = 0
@@ -632,27 +730,40 @@ function _downloadAll(self, player, server)
 		if run ~= self.downloadRun then
 			return    -- a newer run took over
 		end
-		repeat
+		while true do
 			i = i + 1
-		until not urls[i] or not self:_hasCover(urls[i])
+			local url = urls[i]
+			if not url then
+				log:info("all covers on the Radio: ", store.bytes, " bytes on the flash, ", store.memBytes, " in memory")
+				return
+			end
 
-		local url = urls[i]
-		if not url then
-			log:info("all covers on the Radio: ", store.bytes, " bytes on the flash, ", store.memBytes, " in memory")
-			return
+			if not self:_isReady(url) then
+				if self:_hasCover(url) then
+					-- here, but compressed: make it ready (unless there is no room)
+					if not (self.diskFull or self.readyFull) then
+						local data = self:_readCover(url)
+						if data then
+							self:_prepareCover(url, data)
+						end
+						return Timer(CONVERT_TICK_MS, nextCover, true):start()
+					end
+				else
+					if self.storeFull then
+						log:warn("no room for more covers, ", #urls - i + 1, " not kept")
+						return
+					end
+					return self:_download(server, url, function() nextCover() end)
+				end
+			end
 		end
-		if self.storeFull then
-			log:warn("no room for more covers, ", #urls - i + 1, " not kept")
-			return
-		end
-
-		self:_download(server, url, function() nextCover() end)
 	end
 
 	nextCover()
 end
 
--- a kept cover, unpacked at its size (nil if not here)
+-- a kept cover as an image at its size (nil if not here): read from the
+-- flash, ready as it is; only covers without room on the flash are unpacked
 function _unpacked(self, url, size)
 	local store = self.covers
 
@@ -664,7 +775,7 @@ function _unpacked(self, url, size)
 		end
 	end
 
-	local data = self:_readCover(url)
+	local data, ready = self:_readCover(url)
 	if not data then
 		return nil
 	end
@@ -679,16 +790,25 @@ function _unpacked(self, url, size)
 		return nil
 	end
 
-	if w ~= size and h ~= size then
+	if not ready and w ~= size and h ~= size then
 		image = image:rotozoom(0, size / w, 1)
+		w, h = image:getSize()
 	end
 
-	store.unpacked[#store.unpacked + 1] = { url = url, image = image }
-	if #store.unpacked > UNPACKED_KEEP then
-		table.remove(store.unpacked, 1)
+	local bytes = w * h * 4
+	store.unpacked[#store.unpacked + 1] = { url = url, image = image, bytes = bytes }
+	store.ramBytes = (store.ramBytes or 0) + bytes
+	while store.ramBytes > RAM_MAX_BYTES and #store.unpacked > 1 do
+		local old = table.remove(store.unpacked, 1)
+		store.ramBytes = store.ramBytes - (old.bytes or 0)
 	end
 
 	return image
+end
+
+-- whether there is room in memory for one more cover
+function _roomInMemory(self)
+	return (self.covers.ramBytes or 0) + 240 * 240 * 4 <= RAM_MAX_BYTES
 end
 
 -- ---------------------------------------------------------------------------
@@ -703,12 +823,12 @@ function _loadState(self)
 	-- the covers there
 	local ok = pcall(function()
 		for name in lfs.dir(dir .. "/covers") do
-			if string.match(name, "^%x+%.img$") then
+			if string.match(name, "%.part$") then
+				os.remove(dir .. "/covers/" .. name)
+			elseif string.match(name, "^%x+%.img$") or string.match(name, "^%x+%.bmp$") then
 				local size = lfs.attributes(dir .. "/covers/" .. name, "size") or 0
 				self.covers.index[name] = size
 				self.covers.bytes = self.covers.bytes + size
-			elseif string.match(name, "%.part$") then
-				os.remove(dir .. "/covers/" .. name)
 			end
 		end
 	end)
@@ -983,32 +1103,40 @@ function _openCovers(self, player, server, title, items, style, press)
 		end
 	end
 
-	-- unpack the next covers ahead (in the direction of turning, and one
-	-- back), one per tick, so the knob stays quick
-	local function prepareAhead()
-		local todo = {}
-		for k = 1, AHEAD do
-			todo[#todo + 1] = index + dir * k
+	-- load all covers of this list from the flash into memory, the ones
+	-- next to the shown one first (in the direction of turning), one per tick
+	local function preloadAll()
+		local order = {}
+		for d = 1, #items do
+			for _, j in ipairs({ index + d * dir, index - d * dir }) do
+				if items[j] then
+					order[#order + 1] = j
+				end
+			end
 		end
-		todo[#todo + 1] = index - dir
 
 		local k = 0
 		local function step()
-			k = k + 1
-			local j = todo[k]
-			if not j then
-				return
-			end
-			local url = urlOf(items[j])
-			if url and not self:_isUnpacked(url) and self:_hasCover(url) then
-				self:_unpacked(url, size)
-				start("ahead", AHEAD_TICK_MS, step)
-			else
-				step()
+			while true do
+				k = k + 1
+				local j = order[k]
+				if not j then
+					return
+				end
+				local url = urlOf(items[j])
+				if url and not self:_isUnpacked(url) and self:_hasCover(url) then
+					-- far covers do not push out the near ones
+					if not self:_roomInMemory() and k > 8 then
+						return
+					end
+					self:_unpacked(url, size)
+					return start("preload", LOAD_TICK_MS, step)
+				end
 			end
 		end
-		start("ahead", AHEAD_TICK_MS, step)
+		start("preload", LOAD_TICK_MS, step)
 	end
+	local prepareAhead = preloadAll
 
 	-- put the cover on the screen: from the Radio's store (or fetch it now)
 	local function load(item)
@@ -1040,24 +1168,10 @@ function _openCovers(self, player, server, title, items, style, press)
 		prepareAhead()
 	end
 
-	-- the cover at once; only while turning fast, wait until the knob rests
-	local lastTurn = 0
+	-- the cover at once
 	local function show(now)
 		stopTimers()
-
-		local item  = items[index]
-		local url   = urlOf(item)
-		local ticks = Framework.getTicks and Framework:getTicks() or 0
-		local fast  = (ticks - lastTurn) < FAST_MS
-		lastTurn = ticks
-
-		if now or not url or not fast or self:_isUnpacked(url) then
-			return load(item)
-		end
-
-		cover:setValue(nil)
-		setText(item, false)
-		start("settle", SETTLE_MS, function() load(item) end)
+		load(items[index])
 	end
 
 	local function play(item)
