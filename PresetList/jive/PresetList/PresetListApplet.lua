@@ -71,6 +71,8 @@ local RAM_MAX_BYTES     = 16 * 1024 * 1024  -- ready covers held in memory (abou
 local DISK_MAX_BYTES    = 40 * 1024 * 1024  -- covers stored on the flash, ready to show
 local MEM_MAX_BYTES     = 3 * 1024 * 1024   -- if the flash is full: kept in memory instead
 local DOWNLOAD_TIMEOUT  = 60000      -- give up on one cover after this long (sleeping disks)
+local VERSION           = "2.3.0"    -- (as APPLET_VERSION in the plugin)
+local REPORT_EVERY      = 25         -- tell the server what is stored after this many covers
 local SAVE_DELAY_MS     = 2000       -- write the lists to the flash this long after a change
 
 
@@ -86,6 +88,7 @@ function init(self)
 		unpacked = {},     -- { url, image }, most recent last
 		loading  = {},     -- url => { callbacks }
 		pools    = {},     -- "ip:port" => own connection to the server
+		failed   = {},     -- url => true for covers that could not be downloaded
 	}
 
 	-- the lists and covers stored on the flash: there at once, without the server
@@ -676,6 +679,7 @@ function _download(self, server, url, cb)
 	local function finish(ok)
 		if finished then return end
 		finished = true
+		store.failed[url] = (not ok) or nil
 		local waiting = store.loading[url] or {}
 		store.loading[url] = nil
 		for _, fn in ipairs(waiting) do
@@ -734,6 +738,7 @@ function _downloadAll(self, player, server)
 	self.downloadRun = (self.downloadRun or 0) + 1
 	local run = self.downloadRun
 	local i = 0
+	local downloaded = 0
 	local nextCover
 
 	nextCover = function()
@@ -745,7 +750,7 @@ function _downloadAll(self, player, server)
 			local url = urls[i]
 			if not url then
 				log:info("all covers on the Radio: ", store.bytes, " bytes on the flash, ", store.memBytes, " in memory")
-				return
+				return self:_report(player, server)
 			end
 
 			if not self:_isReady(url) then
@@ -761,7 +766,11 @@ function _downloadAll(self, player, server)
 				else
 					if self.storeFull then
 						log:warn("no room for more covers, ", #urls - i + 1, " not kept")
-						return
+						return self:_report(player, server)
+					end
+					downloaded = downloaded + 1
+					if downloaded % REPORT_EVERY == 0 then
+						self:_report(player, server)
 					end
 					return self:_download(server, url, function() nextCover() end)
 				end
@@ -770,6 +779,61 @@ function _downloadAll(self, player, server)
 	end
 
 	nextCover()
+end
+
+-- Tell the server what this Radio has stored for a player's presets, for
+-- the settings page. Sent without a player, so that nothing else reacts.
+function _report(self, player, server)
+	if not player or not server then
+		return
+	end
+
+	local id    = player:getId()
+	local lists = self.lists[id]
+	if not id or not lists then
+		return
+	end
+
+	local request = { "presetlist", "status", "player:" .. id, "version:" .. VERSION,
+		"bytes:" .. math.floor(self.covers.bytes + self.covers.memBytes) }
+
+	local slots = {}
+	for slot in pairs(lists) do
+		slots[#slots + 1] = slot
+	end
+	table.sort(slots)
+
+	for _, slot in ipairs(slots) do
+		local kept = lists[slot]
+		local data = kept.data or {}
+		local stored, total, failed = 0, 0, 0
+		if data.view == "covers" and data.item_loop then
+			local size = _sizeFor(data.cover_style or "titled")
+			local seen = {}
+			for _, item in ipairs(data.item_loop) do
+				local url = _coverUrl(item.coverid or item.icon, size)
+				if url and not seen[url] then
+					seen[url] = true
+					total = total + 1
+					if self:_hasCover(url) then
+						stored = stored + 1
+					elseif self.covers.failed[url] then
+						failed = failed + 1
+					end
+				end
+			end
+		end
+		request[#request + 1] = "s" .. slot .. ":" .. stored .. "," .. total .. "," .. failed .. "," .. tostring(kept.stamp or "")
+	end
+
+	-- the same as last time: nothing to tell
+	local text = table.concat(request, " ")
+	if text == self.reported then
+		return
+	end
+	self.reported = text
+
+	pcall(server.userRequest, server, nil, nil, request)
 end
 
 -- a kept cover as an image at its size (nil if not here): read from the

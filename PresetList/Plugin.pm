@@ -88,7 +88,7 @@ my %warmQueued;
 my $originalPlayPreset;
 
 use constant APPLET_NAME    => 'PresetList';
-use constant APPLET_VERSION => '2.2.1';
+use constant APPLET_VERSION => '2.3.0';
 use constant APPLET_PATH    => 'presetlist/PresetListApplet.zip';
 
 sub initPlugin {
@@ -115,6 +115,10 @@ sub initPlugin {
 	# (a notification without a player, so that nothing else reacts to it:
 	# the player's own status updates react to anything sent for a player)
 	Slim::Control::Request::addDispatch(['presetlist', 'changed', '_playerid'], [0, 0, 0, undef]);
+
+	# The Radio reports what it has stored (shown on the settings page). Sent
+	# without a player, so that nothing else on the server reacts to it.
+	Slim::Control::Request::addDispatch(['presetlist', 'status'], [0, 0, 1, \&cliStatus]);
 
 	# One list command per preset, so the Radio can browse into subfolders.
 	for my $slot (1 .. 10) {
@@ -1023,6 +1027,47 @@ sub cliChanges {
 	}
 
 	$request->setStatusDone;
+}
+
+# presetlist status player:ID version:V bytes:N sN:stored,total,failed,stamp ...
+my %radioStatus;    # player id => { time, version, bytes, slots => { n => { stored, total, failed, stamp } } }
+
+sub cliStatus {
+	my $request = shift;
+
+	my $id     = $request->getParam('player') // '';
+	my $client = $id ne '' ? Slim::Player::Client::getClient($id) : undef;
+
+	if ($client) {
+		my %slots;
+		for my $slot (1 .. 10) {
+			my $value = $request->getParam("s$slot") // next;
+			my ($stored, $total, $failed, $stamp) = split /,/, $value, 4;
+			next unless defined $total && "$stored$total" =~ /^\d+$/;
+			$slots{$slot} = {
+				stored => $stored + 0,
+				total  => $total + 0,
+				failed => ($failed // '') =~ /^\d+$/ ? $failed + 0 : 0,
+				stamp  => ($stamp // '') =~ /^(\w{1,32})$/ ? $1 : '',
+			};
+		}
+		my $version = $request->getParam('version') // '';
+		my $bytes   = $request->getParam('bytes') // '';
+		$radioStatus{ $client->id } = {
+			time    => time(),
+			version => $version =~ /^([\d.]{1,16})$/ ? $1 : '',
+			bytes   => $bytes =~ /^\d{1,12}$/ ? $bytes + 0 : 0,
+			slots   => \%slots,
+		};
+	}
+
+	$request->setStatusDone;
+}
+
+# what the Radio last reported for a player (or undef)
+sub radioStatus {
+	my $client = shift;
+	return $client ? $radioStatus{ $client->id } : undef;
 }
 
 sub _changesFilter {
