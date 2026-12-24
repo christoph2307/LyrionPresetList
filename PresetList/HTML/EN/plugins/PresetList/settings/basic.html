@@ -17,6 +17,77 @@
 
 	[% IF playerid %]
 	[% WRAPPER setting title="PLUGIN_PRESETLIST_SLOTS" desc="PLUGIN_PRESETLIST_SLOTS_DESC" %]
+		<span id="presetlistStrings" style="display:none"
+			data-use="[% "PLUGIN_PRESETLIST_USE_FOLDER" | string | html %]"
+			data-up="[% "PLUGIN_PRESETLIST_UP" | string | html %]"
+			data-top="[% "PLUGIN_PRESETLIST_MUSIC_FOLDERS" | string | html %]"
+			data-none="[% "PLUGIN_PRESETLIST_NO_SUBFOLDERS" | string | html %]"
+			data-error="[% "PLUGIN_PRESETLIST_BROWSE_ERROR" | string | html %]"
+			data-url="[% webroot %]plugins/PresetList/folders.json"></span>
+		<script type="text/javascript">
+		// Folder picker: browse the server's music folders and put the chosen one in the field.
+		function presetlistBrowse(n, path) {
+			var box   = document.getElementById('presetlistPicker' + n);
+			var input = document.getElementsByName('pref_folder' + n)[0];
+			var str   = document.getElementById('presetlistStrings');
+			var t     = function (k) { return str.getAttribute('data-' + k); };
+
+			if (path === undefined) {
+				if (box.style.display == 'block') { box.style.display = 'none'; return; }
+				path = input.value;
+			}
+			box.style.display = 'block';
+			box.textContent = '...';
+
+			var req = new XMLHttpRequest();
+			req.open('GET', t('url') + '?path=' + encodeURIComponent(path || ''), true);
+			req.onreadystatechange = function () {
+				if (req.readyState != 4) return;
+				var d;
+				try { d = JSON.parse(req.responseText); } catch (e) { box.textContent = t('error'); return; }
+				box.textContent = '';
+
+				var head = document.createElement('div');
+				var here = document.createElement('b');
+				here.textContent = d.path || t('top');
+				head.appendChild(here);
+				if (d.path) {
+					var use = document.createElement('input');
+					use.type = 'button'; use.value = t('use'); use.style.marginLeft = '8px';
+					use.onclick = function () {
+						input.value = d.path;
+						var tick = document.getElementsByName('pref_slot' + n)[0];
+						if (tick) tick.checked = true;
+						box.style.display = 'none';
+					};
+					head.appendChild(use);
+				}
+				if (d.parent !== null && d.parent !== undefined) {
+					var up = document.createElement('input');
+					up.type = 'button'; up.value = t('up'); up.style.marginLeft = '8px';
+					up.onclick = function () { presetlistBrowse(n, d.parent); };
+					head.appendChild(up);
+				}
+				box.appendChild(head);
+
+				if (!d.folders.length) {
+					var none = document.createElement('div');
+					none.textContent = t('none');
+					box.appendChild(none);
+				}
+				for (var i = 0; i < d.folders.length; i++) {
+					(function (f) {
+						var a = document.createElement('a');
+						a.href = '#'; a.textContent = '\uD83D\uDCC1 ' + f.name;
+						a.style.display = 'block';
+						a.onclick = function () { presetlistBrowse(n, f.path); return false; };
+						box.appendChild(a);
+					})(d.folders[i]);
+				}
+			};
+			req.send();
+		}
+		</script>
 		<datalist id="presetlistFolders">
 			[% FOREACH f = folders %]<option value="[% f | html %]"></option>[% END %]
 		</datalist>
@@ -32,7 +103,9 @@
 			<tr>
 				<td>[% s.num %]</td>
 				<td><input type="text" class="stdedit" size="50" list="presetlistFolders"
-					name="pref_folder[% s.num %]" value="[% s.folder | html %]" /></td>
+					name="pref_folder[% s.num %]" value="[% s.folder | html %]" />
+					<input type="button" class="stdclick" value="[% "PLUGIN_PRESETLIST_CHOOSE" | string | html %]" onclick="presetlistBrowse([% s.num %])" />
+					<div id="presetlistPicker[% s.num %]" class="presetlistPicker" style="display:none; border:1px solid #888; padding:4px; margin-top:4px; max-height:300px; overflow:auto;"></div></td>
 				<td><input type="checkbox" name="pref_slot[% s.num %]" value="1" [% IF s.on %]checked="checked"[% END %] /></td>
 				<td><input type="text" class="stdedit" size="25" name="pref_filter[% s.num %]" value="[% s.filter | html %]" /></td>
 				<td>[% IF s.text %][% s.text | html %][% ELSE %][% "PLUGIN_PRESETLIST_EMPTY_SLOT" | string %][% END %]</td>

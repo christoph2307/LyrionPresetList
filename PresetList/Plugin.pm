@@ -76,6 +76,7 @@ use constant CACHE_VERSION    => 1;
 use constant ANNOUNCE_DELAY   => 2;            # seconds: tell the players this long after a change
 
 my %folderCache;     # folder URL => { mtime => ..., entries => [ ... ] }
+my %sourceType;      # preset URL => 'folder' | 'playlist' | '' (so answers never touch the disks)
 my @coverQueue;      # paths of covers to prepare at the players' size
 my %coverQueued;
 my %coverWarmed;
@@ -87,7 +88,7 @@ my %warmQueued;
 my $originalPlayPreset;
 
 use constant APPLET_NAME    => 'PresetList';
-use constant APPLET_VERSION => '1.6.0';
+use constant APPLET_VERSION => '2.0.0';
 use constant APPLET_PATH    => 'presetlist/PresetListApplet.zip';
 
 sub initPlugin {
@@ -154,6 +155,7 @@ sub initPlugin {
 	if (main::WEBUI) {
 		require Slim::Web::Pages;
 		Slim::Web::Pages->addRawDownload('^' . APPLET_PATH, catfile(dirname(__FILE__), 'jive', 'PresetListApplet.zip'), 'binary');
+		Slim::Web::Pages->addPageFunction(qr{^plugins/PresetList/folders\.json}, \&Plugins::PresetList::Settings::foldersJSON);
 	}
 
 	# Also offer the lists under My Apps (web UI, apps, Radio/Touch menus).
@@ -719,7 +721,7 @@ sub folderParamFeed {
 
 	my $url = $args->{params}->{folder};
 
-	if (!$url || $url !~ /^(?:file|tmp):/i || !Slim::Music::Info::isDir($url)) {
+	if (!$url || $url !~ /^(?:file|tmp):/i || !($folderCache{$url} || Slim::Music::Info::isDir($url))) {
 		return $cb->({ items => [ { name => cstring($client, 'PLUGIN_PRESETLIST_EMPTY'), type => 'text' } ] });
 	}
 
@@ -734,15 +736,17 @@ sub folderParamFeed {
 # Folder cache
 
 # The entries of a folder: [ { name, type (folder|track|playlist), url,
-# coverid, artist } ], from the cache when the folder did not change.
+# coverid, artist } ], from the cache if there. The cache is not checked
+# against the disk (that would wake sleeping disks): folders are read again
+# after a library rescan and with "Prepare all lists and covers now".
 sub folderEntries {
 	my ($url, $cb) = @_;
 
-	my $mtime = _mtime($url);
-
-	if (my $entries = _cachedEntries($url, $mtime)) {
+	if (my $entries = _cachedEntries($url)) {
 		return $cb->($entries);
 	}
+
+	my $mtime = _mtime($url);
 
 	my $request = Slim::Control::Request::executeRequest(
 		undef, [ 'musicfolder', 0, 10_000, "url:$url", 'tags:cu' ]
@@ -796,13 +800,14 @@ sub folderEntries {
 }
 
 sub _cachedEntries {
-	my ($url, $mtime) = @_;
-
-	$mtime //= _mtime($url);
+	my $url    = shift;
 	my $cached = $folderCache{$url};
+	return $cached ? $cached->{entries} : undef;
+}
 
-	return $cached->{entries} if $cached && defined $mtime && $cached->{mtime} == $mtime;
-	return;
+# forget what the presets are (after changes in the settings, a rescan)
+sub forgetSources {
+	%sourceType = ();
 }
 
 # Queue the folders on list presets of all connected players (and the folders
@@ -970,6 +975,7 @@ sub _loadCache {
 	# the folders' covers are only right for the library they were read from
 	if (($data->{scan} // '') eq _lastScan() && ref $data->{folders} eq 'HASH') {
 		%folderCache = %{ $data->{folders} };
+		%sourceType  = %{ $data->{sources} } if ref $data->{sources} eq 'HASH';
 	}
 
 	Plugins::PresetList::Spotify::restore($data->{spotify});
@@ -1057,6 +1063,7 @@ sub rebuildCache {
 	main::INFOLOG && $log->info('Preparing all lists and covers again');
 
 	%folderCache = ();
+	%sourceType  = ();
 	%coverWarmed = ();
 	Plugins::PresetList::Spotify::clearCache();
 	_cacheChanged();
@@ -1089,6 +1096,7 @@ sub _saveCache {
 			version => CACHE_VERSION,
 			scan    => _lastScan(),
 			folders => \%folderCache,
+			sources => \%sourceType,
 			spotify => Plugins::PresetList::Spotify::snapshot(),
 		}, "$file.tmp");
 		rename("$file.tmp", $file) or die "$!\n";
@@ -1130,6 +1138,7 @@ sub _warmNext {
 sub _onRescanDone {
 	main::INFOLOG && $log->info('Library rescanned, clearing the folder cache');
 	%folderCache = ();
+	%sourceType  = ();
 	_cacheChanged();
 	warmCache();
 }
@@ -1207,9 +1216,16 @@ sub _listSource {
 	my $url    = $preset->{URL} || return;
 
 	if ($url =~ /^(?:file|tmp):/i) {
-		return 'folder'   if Slim::Music::Info::isDir($url);
-		return 'playlist' if Slim::Music::Info::isPlaylist($url);
-		return;
+		# looked at once (that may wake the disk), then known: answers to the
+		# Radio never wait for sleeping disks
+		my $type = $folderCache{$url} ? 'folder' : $sourceType{$url};
+		if (!defined $type) {
+			$type = Slim::Music::Info::isDir($url) ? 'folder'
+				: Slim::Music::Info::isPlaylist($url) ? 'playlist' : '';
+			$sourceType{$url} = $type;
+			_cacheChanged();
+		}
+		return $type || undef;
 	}
 
 	return 'spotify' if Plugins::PresetList::Spotify::isArtist($url) && Plugins::PresetList::Spotify::available();

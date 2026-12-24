@@ -8,7 +8,7 @@ use strict;
 use base qw(Slim::Web::Settings);
 
 use Encode ();
-use File::Basename qw(basename);
+use File::Basename qw(basename dirname);
 use File::Spec::Functions qw(catdir);
 
 use Slim::Player::Client;
@@ -137,6 +137,7 @@ sub handler {
 			$params->{rebuilding} = 1;
 		}
 		elsif ($params->{saveSettings}) {
+			Plugins::PresetList::Plugin::forgetSources();
 			Plugins::PresetList::Plugin::warmCache();
 		}
 		_fillParams($client, $params, \@warnings, \%listing);
@@ -342,6 +343,98 @@ sub _folderOnDisk {
 	}
 
 	return;
+}
+
+# plugins/PresetList/folders.json?path=... - the subfolders of a folder of
+# the music library, for the folder picker on the settings page. Without a
+# path (or outside the music folders): the music folders themselves.
+sub foldersJSON {
+	my ($client, $params, $callback, $httpClient, $response) = @_;
+
+	my @roots = map { my $r = $_; $r =~ s{(?<=.)[/\\]+$}{}; $r } @{ Slim::Utils::Misc::getMediaDirs('audio') || [] };
+
+	my $want = $params->{path};
+	$want =~ s/^\s+|\s+$//g if defined $want;
+
+	my $dir = (defined $want && $want ne '') ? _folderOnDisk($want) : undef;
+	$dir =~ s{(?<=.)[/\\]+$}{} if defined $dir;
+	$dir = undef if defined $dir && !grep { _inside($dir, $_) } @roots;
+
+	my (@folders, $parent);
+
+	if (defined $dir) {
+		if (opendir(my $dh, $dir)) {
+			@folders = map { { name => _forDisplay($_), path => _forDisplay(catdir($dir, $_)) } }
+				grep { !/^\./ && -d catdir($dir, $_) } readdir($dh);
+			closedir($dh);
+		}
+		my $up = dirname($dir);
+		$parent = (grep { $_ eq $dir } @roots) ? '' : _forDisplay($up);
+	}
+	else {
+		@folders = map { { name => _forDisplay($_), path => _forDisplay($_) } } @roots;
+	}
+
+	@folders = sort { lc($a->{name}) cmp lc($b->{name}) } @folders;
+
+	my $body = _json({
+		path    => defined $dir ? _forDisplay($dir) : '',
+		parent  => $parent,
+		folders => \@folders,
+	});
+
+	$response->header('Content-Type' => 'application/json; charset=utf-8') if $response && $response->can('header');
+
+	return \$body;
+}
+
+sub _inside {
+	my ($dir, $root) = @_;
+	return 1 if $dir eq $root;
+	(my $prefix = $root) =~ s{[/\\]*$}{/};
+	(my $d = $dir) =~ s{\\}{/}g;
+	$prefix =~ s{\\}{/}g;
+	return index("$d/", $prefix) == 0;
+}
+
+# a small JSON writer (strings, arrays, hashes), as UTF-8 bytes
+sub _json {
+	my $value = shift;
+
+	my $out;
+	if (ref $value eq 'HASH') {
+		$out = '{' . join(',', map { _jsonString($_) . ':' . _jsonText($value->{$_}) } sort keys %$value) . '}';
+	}
+	elsif (ref $value eq 'ARRAY') {
+		$out = '[' . join(',', map { _jsonText($_) } @$value) . ']';
+	}
+	else {
+		$out = _jsonText($value);
+	}
+
+	utf8::encode($out) if utf8::is_utf8($out);
+	return $out;
+}
+
+sub _jsonText {
+	my $v = shift;
+	return 'null' unless defined $v;
+	if (ref $v) {
+		my $text = _json($v);
+		utf8::decode($text);
+		return $text;
+	}
+	return _jsonString($v);
+}
+
+sub _jsonString {
+	my $s = shift;
+	$s =~ s/(["\\])/\\$1/g;
+	$s =~ s/\n/\\n/g;
+	$s =~ s/\r/\\r/g;
+	$s =~ s/\t/\\t/g;
+	$s =~ s/([\x00-\x1f])/sprintf('\\u%04x', ord $1)/ge;
+	return qq{"$s"};
 }
 
 # a path read from disk (bytes) as characters, for the web page and the player

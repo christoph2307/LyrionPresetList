@@ -2,7 +2,7 @@
 <extensions>
 	<name>PLUGIN_PRESETLIST</name>
 	<module>Plugins::PresetList::Plugin</module>
-	<version>1.8.2</version>
+	<version>1.9.0</version>
 	<description>PLUGIN_PRESETLIST_DESC</description>
 	<creator>PresetList</creator>
 	<defaultState>enabled</defaultState>

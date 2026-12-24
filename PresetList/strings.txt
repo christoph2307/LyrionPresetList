@@ -189,3 +189,27 @@ PLUGIN_PRESETLIST_CACHE_STARTED
 PLUGIN_PRESETLIST_CACHE_BUTTON
 	EN	Prepare all lists and covers now
 	DE	Alle Listen und Cover jetzt vorbereiten
+
+PLUGIN_PRESETLIST_CHOOSE
+	EN	Choose folder...
+	DE	Ordner wählen...
+
+PLUGIN_PRESETLIST_USE_FOLDER
+	EN	Use this folder
+	DE	Diesen Ordner nehmen
+
+PLUGIN_PRESETLIST_UP
+	EN	Up
+	DE	Nach oben
+
+PLUGIN_PRESETLIST_MUSIC_FOLDERS
+	EN	Music folders
+	DE	Musikordner
+
+PLUGIN_PRESETLIST_NO_SUBFOLDERS
+	EN	No subfolders
+	DE	Keine Unterordner
+
+PLUGIN_PRESETLIST_BROWSE_ERROR
+	EN	Could not read the folders from the server
+	DE	Die Ordner konnten nicht vom Server gelesen werden

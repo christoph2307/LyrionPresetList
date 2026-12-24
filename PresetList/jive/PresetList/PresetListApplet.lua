@@ -13,19 +13,29 @@ server sends the stamps of the lists again whenever one of them changed;
 the applet then fetches only the changed lists (and their new covers).
 With an older server plugin it asks on each key press instead.
 
-Covers: the applet downloads every cover of every list once, at the size it
-is shown (prepared by the server), and keeps them all itself, compressed
-(about 20 kB each). They are not in the Radio's shared artwork cache, so
-nothing else on the Radio pushes them out: flipping through a list never
-loads a cover again. Only the covers on and next to the screen are unpacked.
+Everything on the Radio itself: the lists and every cover of every list are
+stored on the Radio's own flash (userpath/presetlist), at the size they are
+shown, and read back when the Radio starts. A preset key opens its list and
+covers from there at once, without the server: also while the server's
+disks are asleep, while something else plays (Spotify too), in any menu,
+and right after the Radio was switched on. The server is only needed to play
+what is chosen, and to send new or changed lists (it tells the Radio).
+The covers are kept apart from the Radio's shared artwork cache, so nothing
+else on the Radio pushes them out. The cover shown and the next ones are
+unpacked ahead, so turning the knob shows each cover at once.
 
 If the preset shows no list, or the server does not answer, the preset plays
 as before.
 --]]
 
 local ipairs, pairs, pcall, tonumber, tostring, type = ipairs, pairs, pcall, tonumber, tostring, type
+local loadfile, setfenv = loadfile, setfenv
+local io            = require("io")
+local math          = require("math")
+local os            = require("os")
 local string        = require("string")
 local table         = require("table")
+local lfs           = require("lfs")
 
 local oo            = require("loop.simple")
 local Applet        = require("jive.Applet")
@@ -36,6 +46,10 @@ local Label         = require("jive.ui.Label")
 local Surface       = require("jive.ui.Surface")
 local Timer         = require("jive.ui.Timer")
 local RequestHttp   = require("jive.net.RequestHttp")
+local HttpPool      = require("jive.net.HttpPool")
+local Task          = require("jive.ui.Task")
+local System        = require("jive.System")
+local dumper        = require("jive.utils.dumper")
 local Window        = require("jive.ui.Window")
 
 local appletManager = appletManager
@@ -47,26 +61,37 @@ oo.class(_M, Applet)
 
 
 local ANSWER_TIMEOUT_MS = 3000       -- wait this long for the server, then play the preset
-local START_DELAY_MS    = 15000      -- follow the player's lists this long after start
+local START_DELAY_MS    = 5000       -- follow the player's lists this long after start
 local FOLLOW_DELAY_MS   = 3000       -- and after another player is chosen
 local PRELOAD_GAP_MS    = 500        -- between two lists while fetching
 local CHANNEL           = "/slim/presetlistchanges/"
-local SETTLE_MS         = 150        -- unpack a cover once the knob rested this long
-local NEAR_MS           = 300        -- then unpack the ones next to it
-local UNPACKED_KEEP     = 12         -- covers kept unpacked (about 230 kB each)
-local STORE_MAX_BYTES   = 8 * 1024 * 1024   -- compressed covers kept (about 400 at 240 x 240)
-local DOWNLOAD_TIMEOUT  = 30000      -- give up on one cover after this long
+local FAST_MS           = 60         -- knob events closer than this: turning fast
+local SETTLE_MS         = 80         -- then unpack the cover once the knob rests this long
+local AHEAD             = 4          -- covers unpacked ahead in the direction of turning
+local AHEAD_TICK_MS     = 30         -- one of them per tick, so the knob stays quick
+local UNPACKED_KEEP     = 16         -- covers kept unpacked (115 to 230 kB each)
+local DISK_MAX_BYTES    = 10 * 1024 * 1024  -- covers stored on the flash (about 500 at 240 x 240)
+local MEM_MAX_BYTES     = 3 * 1024 * 1024   -- if the flash is full: kept in memory instead
+local DOWNLOAD_TIMEOUT  = 60000      -- give up on one cover after this long (sleeping disks)
+local SAVE_DELAY_MS     = 2000       -- write the lists to the flash this long after a change
 
 
 function init(self)
 	self.listeners = {}
 	self.lists     = {}    -- player id => slot => { stamp = ..., data = answer }
+	self.listed    = {}    -- player id => { slot => true } for the list presets
 	self.covers    = {     -- the covers of all lists, kept by this applet
-		data     = {},     -- url => compressed image
+		index    = {},     -- file name => bytes, of the covers on the flash
 		bytes    = 0,
+		mem      = {},     -- url => compressed image (if the flash is full)
+		memBytes = 0,
 		unpacked = {},     -- { url, image }, most recent last
 		loading  = {},     -- url => { callbacks }
+		pools    = {},     -- "ip:port" => own connection to the server
 	}
+
+	-- the lists and covers stored on the flash: there at once, without the server
+	self:_loadState()
 
 	-- priority -1: called before the SlimBrowser's own preset handling
 	for n = 0, 9 do
@@ -180,8 +205,9 @@ function _sync(self, player, server, data)
 		end
 	end
 
-	self.listed = self.listed or {}
 	self.listed[id] = listed
+	self.lastPlayer = id
+	self:_saveState()
 
 	for slot in pairs(lists) do
 		if not listed[slot] then
@@ -326,6 +352,8 @@ function _keep(self, player, server, slot, data)
 	if _isList(data) and not data.pending and data.stamp then
 		local kept = { stamp = data.stamp, data = data }
 		self.lists[id][slot] = kept
+		self.lastPlayer = id
+		self:_saveState()
 		if not self.fetching then
 			self:_downloadAll(player, server)
 		end
@@ -340,7 +368,10 @@ function _keep(self, player, server, slot, data)
 		return kept
 	end
 
-	self.lists[id][slot] = nil
+	if self.lists[id][slot] then
+		self.lists[id][slot] = nil
+		self:_saveState()
+	end
 	return nil
 end
 
@@ -365,31 +396,44 @@ function _coverUrl(art, size)
 	return url
 end
 
--- all cover urls of the kept lists of a player, first covers first
+-- all cover urls of the kept lists (the player's own first, first covers
+-- first), and the set of them
 function _allCoverUrls(self, player)
-	local lists = self.lists[player:getId()] or {}
-	local urls, seen, longest = {}, {}, 0
-	local slots = {}
+	local urls, seen = {}, {}
 
-	for slot, kept in pairs(lists) do
-		local data = kept.data
-		if data and data.view == "covers" and data.item_loop then
-			slots[#slots + 1] = slot
-			if #data.item_loop > longest then
-				longest = #data.item_loop
-			end
+	local ids = {}
+	local first = player and player:getId()
+	if first and self.lists[first] then
+		ids[1] = first
+	end
+	for id in pairs(self.lists) do
+		if id ~= first then
+			ids[#ids + 1] = id
 		end
 	end
-	table.sort(slots)
 
-	for pos = 1, longest do
-		for _, slot in ipairs(slots) do
-			local data = lists[slot].data
-			local item = data.item_loop[pos]
-			local url  = item and _coverUrl(item.coverid or item.icon, _sizeFor(data.cover_style or "titled"))
-			if url and not seen[url] then
-				seen[url] = true
-				urls[#urls + 1] = url
+	for _, id in ipairs(ids) do
+		local lists, slots, longest = self.lists[id], {}, 0
+		for slot, kept in pairs(lists) do
+			local data = kept.data
+			if data and data.view == "covers" and data.item_loop then
+				slots[#slots + 1] = slot
+				if #data.item_loop > longest then
+					longest = #data.item_loop
+				end
+			end
+		end
+		table.sort(slots)
+
+		for pos = 1, longest do
+			for _, slot in ipairs(slots) do
+				local data = lists[slot].data
+				local item = data.item_loop[pos]
+				local url  = item and _coverUrl(item.coverid or item.icon, _sizeFor(data.cover_style or "titled"))
+				if url and not seen[url] then
+					seen[url] = true
+					urls[#urls + 1] = url
+				end
 			end
 		end
 	end
@@ -397,11 +441,121 @@ function _allCoverUrls(self, player)
 	return urls, seen
 end
 
+-- the folder on the flash
+function _dir(self)
+	if self.dirPath == nil then
+		local ok, user = pcall(System.getUserDir)
+		self.dirPath = (ok and user) and (user .. "/presetlist") or false
+		if self.dirPath then
+			pcall(lfs.mkdir, self.dirPath)
+			pcall(lfs.mkdir, self.dirPath .. "/covers")
+		end
+	end
+	return self.dirPath or nil
+end
+
+-- a file name for a cover url: two 32-bit hashes
+function _coverName(url)
+	local a, b = 5381, 0
+	for i = 1, #url do
+		local c = string.byte(url, i)
+		a = (a * 33 + c) % 4294967296
+		b = (c + b * 65599) % 4294967296
+	end
+	return string.format("%08x%08x.img", a, b)
+end
+
+function _coverPath(self, url)
+	local dir = self:_dir()
+	return dir and (dir .. "/covers/" .. _coverName(url))
+end
+
+function _hasCover(self, url)
+	return self.covers.index[_coverName(url)] ~= nil or self.covers.mem[url] ~= nil
+end
+
+function _readCover(self, url)
+	local store = self.covers
+	if store.mem[url] then
+		return store.mem[url]
+	end
+	if not store.index[_coverName(url)] then
+		return nil
+	end
+	local f = io.open(self:_coverPath(url), "rb")
+	if not f then
+		store.index[_coverName(url)] = nil
+		return nil
+	end
+	local data = f:read("*a")
+	f:close()
+	return data
+end
+
+-- keep a downloaded cover: on the flash, or in memory if the flash is full
+function _storeCover(self, url, data)
+	local store = self.covers
+	local name  = _coverName(url)
+	local path  = self:_coverPath(url)
+
+	if path and not self.diskFull and store.bytes + #data <= DISK_MAX_BYTES then
+		local f = io.open(path .. ".part", "wb")
+		local ok = f and f:write(data)
+		if f then f:close() end
+		if ok and os.rename(path .. ".part", path) then
+			store.index[name] = #data
+			store.bytes = store.bytes + #data
+			return true
+		end
+		pcall(os.remove, path .. ".part")
+		self.diskFull = true
+		log:warn("cannot write covers to the flash any more: keeping them in memory")
+	end
+
+	if store.memBytes + #data <= MEM_MAX_BYTES then
+		store.mem[url] = data
+		store.memBytes = store.memBytes + #data
+		return true
+	end
+
+	self.storeFull = true
+	return false
+end
+
+-- remove a cover no list shows any more
+function _dropCover(self, name)
+	local store = self.covers
+	local dir = self:_dir()
+	if dir then
+		pcall(os.remove, dir .. "/covers/" .. name)
+	end
+	store.bytes = store.bytes - (store.index[name] or 0)
+	store.index[name] = nil
+end
+
+-- the applet's own connection to the server, apart from the Radio's
+-- artwork connections (so Now Playing and these never wait for each other)
+function _pool(self, server)
+	local ok, ip, port = pcall(server.getIpPort, server)
+	if not ok or not ip then
+		return server.artworkPool
+	end
+	local key = ip .. ":" .. tostring(port)
+	local pool = self.covers.pools[key]
+	if not pool then
+		local made
+		made, pool = pcall(HttpPool, jnt, "presetlist", ip, port, 1, 1, Task.PRIORITY_LOW)
+		pool = made and pool or server.artworkPool
+		self.covers.pools[key] = pool
+	end
+	return pool
+end
+
 -- download one cover into the store; cb(ok) when done
 function _download(self, server, url, cb)
 	local store = self.covers
 
-	if store.data[url] then
+	if self:_hasCover(url) then
 		if cb then cb(true) end
 		return
 	end
@@ -424,7 +578,8 @@ function _download(self, server, url, cb)
 		end
 	end
 
-	if not server.artworkPool then
+	local pool = server and self:_pool(server)
+	if not pool then
 		return finish(false)
 	end
 
@@ -435,31 +590,39 @@ function _download(self, server, url, cb)
 			return
 		end
 		if chunk and #chunk > 0 then
-			store.data[url] = chunk
-			store.bytes = store.bytes + #chunk
-			finish(true)
+			finish(self:_storeCover(url, chunk))
 		elseif err then
 			log:warn("cover ", url, ": ", err)
 			finish(false)
 		end
 	end, "GET", url)
 
-	server.artworkPool:queue(req)
+	pool:queue(req)
 end
 
 -- Download all covers of all lists that are not here yet, one after another;
--- forget the covers no list shows any more.
+-- remove the covers no list shows any more.
 function _downloadAll(self, player, server)
 	local store = self.covers
 	local urls, used = self:_allCoverUrls(player)
 
-	for url, data in pairs(store.data) do
+	local usedNames = {}
+	for url in pairs(used) do
+		usedNames[_coverName(url)] = true
+	end
+	for name in pairs(store.index) do
+		if not usedNames[name] then
+			self:_dropCover(name)
+		end
+	end
+	for url, data in pairs(store.mem) do
 		if not used[url] then
-			store.bytes = store.bytes - #data
-			store.data[url] = nil
+			store.memBytes = store.memBytes - #data
+			store.mem[url] = nil
 		end
 	end
 
+	self.storeFull   = false
 	self.downloadRun = (self.downloadRun or 0) + 1
 	local run = self.downloadRun
 	local i = 0
@@ -471,15 +634,15 @@ function _downloadAll(self, player, server)
 		end
 		repeat
 			i = i + 1
-		until not urls[i] or not store.data[urls[i]]
+		until not urls[i] or not self:_hasCover(urls[i])
 
 		local url = urls[i]
 		if not url then
-			log:info("all covers here: ", store.bytes, " bytes")
+			log:info("all covers on the Radio: ", store.bytes, " bytes on the flash, ", store.memBytes, " in memory")
 			return
 		end
-		if store.bytes > STORE_MAX_BYTES then
-			log:warn("cover store full (", store.bytes, " bytes), ", #urls - i + 1, " covers not kept")
+		if self.storeFull then
+			log:warn("no room for more covers, ", #urls - i + 1, " not kept")
 			return
 		end
 
@@ -501,7 +664,7 @@ function _unpacked(self, url, size)
 		end
 	end
 
-	local data = store.data[url]
+	local data = self:_readCover(url)
 	if not data then
 		return nil
 	end
@@ -517,8 +680,7 @@ function _unpacked(self, url, size)
 	end
 
 	if w ~= size and h ~= size then
-		local scaled = image:rotozoom(0, size / w, 1)
-		image = scaled
+		image = image:rotozoom(0, size / w, 1)
 	end
 
 	store.unpacked[#store.unpacked + 1] = { url = url, image = image }
@@ -527,6 +689,80 @@ function _unpacked(self, url, size)
 	end
 
 	return image
+end
+
+-- ---------------------------------------------------------------------------
+-- The lists on the flash
+
+function _loadState(self)
+	local dir = self:_dir()
+	if not dir then
+		return
+	end
+
+	-- the covers there
+	local ok = pcall(function()
+		for name in lfs.dir(dir .. "/covers") do
+			if string.match(name, "^%x+%.img$") then
+				local size = lfs.attributes(dir .. "/covers/" .. name, "size") or 0
+				self.covers.index[name] = size
+				self.covers.bytes = self.covers.bytes + size
+			elseif string.match(name, "%.part$") then
+				os.remove(dir .. "/covers/" .. name)
+			end
+		end
+	end)
+	if not ok then
+		log:warn("cannot read the covers folder ", dir)
+	end
+
+	-- the lists
+	local saved = io.open(dir .. "/lists.lua", "rb")
+	if saved then
+		self.savedText = saved:read("*a")
+		saved:close()
+	end
+
+	local f = loadfile(dir .. "/lists.lua")
+	if f then
+		local env = {}
+		setfenv(f, env)
+		local done = pcall(f)
+		local state = done and env.state
+		if type(state) == "table" then
+			self.lists      = type(state.lists) == "table" and state.lists or {}
+			self.listed     = type(state.listed) == "table" and state.listed or {}
+			self.lastPlayer = state.lastPlayer
+		end
+	end
+end
+
+function _saveState(self)
+	if self.saveTimer then
+		self.saveTimer:stop()
+	end
+	self.saveTimer = Timer(SAVE_DELAY_MS, function()
+		local dir = self:_dir()
+		if not dir then
+			return
+		end
+		local ok, err = pcall(function()
+			local text = dumper.dump({
+				lists      = self.lists,
+				listed     = self.listed,
+				lastPlayer = self.lastPlayer,
+			}, "state", true)
+			-- only when something changed: spare the flash
+			if text ~= self.savedText then
+				System:atomicWrite(dir .. "/lists.lua", text)
+				self.savedText = text
+			end
+		end)
+		if not ok then
+			log:warn("cannot store the lists: ", tostring(err))
+		end
+	end, true)
+	self.saveTimer:start()
 end
 
 function _isUnpacked(self, url)
@@ -544,51 +780,52 @@ end
 
 function _presetAction(self, event)
 	local number = tonumber(string.sub(event:getAction(), -1))
+	if not number then
+		return EVENT_UNUSED
+	end
+
+	local slot   = (number == 0) and 10 or number
 	local player = appletManager:callService("getCurrentPlayer")
 	local server = player and player:getSlimServer()
+	local id     = player and player:getId() or self.lastPlayer
+	local kept   = id and self.lists[id] and self.lists[id][slot]
 
-	-- not ours to handle: let the SlimBrowser play it (or bump if empty)
-	if not number or not server or not player:isPresetDefined(number) then
-		return EVENT_UNUSED
-	end
-
-	local slot = (number == 0) and 10 or number
-	local kept = self:_kept(player, slot)
-
-	-- the server told us which presets are lists: leave all others to the
-	-- Radio itself, untouched
-	local pushed = self.pushing and self.followed == player
-	if pushed and not (self.listed and self.listed[player:getId()] or {})[slot] then
-		return EVENT_UNUSED
-	end
-
-	-- a list we have: open it at once. The server tells us about changes;
-	-- without that (older plugin), ask whether it changed.
+	-- a list we have: open it at once from the Radio's own store, whatever
+	-- plays, whatever menu is open, with or without the server
 	if kept then
 		local view = self:_show(player, server, slot, kept.data)
 		self.openView = { player = player, slot = slot, view = view }
 
-		if self.pushing and self.followed == player then
-			return EVENT_CONSUME
+		-- the server tells us about changes; without that (older plugin, or
+		-- not connected yet), ask quietly whether it changed
+		if server and not (self.pushing and self.followed == player) then
+			self:_ask(player, server, slot, kept.stamp, function(data, err)
+				if not data or data.same then
+					return
+				end
+				self:_keep(player, server, slot, data)
+				if not _isList(data) then
+					if view then
+						view.close()
+					end
+					_playAsUsual(player, number)
+				end
+			end)
 		end
 
-		self:_ask(player, server, slot, kept.stamp, function(data, err)
-			if not data or data.same then
-				return
-			end
-
-			local new = self:_keep(player, server, slot, data)
-
-			if not _isList(data) then
-				-- no longer a list: play it, as the server says
-				if view then
-					view.close()
-				end
-				_playAsUsual(player, number)
-			end
-		end)
-
 		return EVENT_CONSUME
+	end
+
+	-- not ours to handle: let the Radio play it (or bump if empty)
+	if not player or not server or not player:isPresetDefined(number) then
+		return EVENT_UNUSED
+	end
+
+	-- the server told us which presets are lists: leave all others to the
+	-- Radio itself, untouched
+	local listed = self.listed[player:getId()]
+	if listed and not listed[slot] then
+		return EVENT_UNUSED
 	end
 
 	-- otherwise ask first (and play the preset if the server does not answer)
@@ -631,6 +868,13 @@ end
 -- show a list answer: the cover view (returns it), or the plain list
 function _show(self, player, server, slot, data)
 	local title = data.title or ("Preset " .. slot)
+
+	-- only one cover view at a time
+	local open = self.openView
+	if open and open.view then
+		pcall(open.view.close)
+		self.openView = nil
+	end
 
 	if data.view == "covers" and data.item_loop and #data.item_loop > 0 then
 		local ok, view = pcall(_openCovers, self, player, server, title, data.item_loop,
@@ -739,50 +983,75 @@ function _openCovers(self, player, server, title, items, style, press)
 		end
 	end
 
-	-- unpack the covers next to this one, so flipping on is instant
-	local function prepareNear()
-		for _, j in ipairs({ index + dir, index - dir }) do
+	-- unpack the next covers ahead (in the direction of turning, and one
+	-- back), one per tick, so the knob stays quick
+	local function prepareAhead()
+		local todo = {}
+		for k = 1, AHEAD do
+			todo[#todo + 1] = index + dir * k
+		end
+		todo[#todo + 1] = index - dir
+
+		local k = 0
+		local function step()
+			k = k + 1
+			local j = todo[k]
+			if not j then
+				return
+			end
 			local url = urlOf(items[j])
-			if url then
+			if url and not self:_isUnpacked(url) and self:_hasCover(url) then
 				self:_unpacked(url, size)
+				start("ahead", AHEAD_TICK_MS, step)
+			else
+				step()
 			end
 		end
+		start("ahead", AHEAD_TICK_MS, step)
 	end
 
-	-- put the cover on the screen (unpacking it, or fetching it first)
+	-- put the cover on the screen: from the Radio's store (or fetch it now)
 	local function load(item)
 		local url = urlOf(item)
 		if not url then
 			cover:setValue(nil)
-			return setText(item, false)
+			setText(item, false)
+			return prepareAhead()
 		end
 
 		local image = self:_unpacked(url, size)
 		if image then
 			cover:setValue(image)
 			setText(item, true)
-			start("near", NEAR_MS, prepareNear)
-			return
+			return prepareAhead()
 		end
 
-		-- not here yet: fetch this one now
+		-- not on the Radio yet (only before the first download): fetch it
 		cover:setValue(nil)
 		setText(item, false)
-		self:_download(server, url, function(ok)
-			if ok and items[index] == item then
-				load(item)
-			end
-		end)
+		local srv = server or _currentServer()
+		if srv then
+			self:_download(srv, url, function(ok)
+				if ok and items[index] == item then
+					load(item)
+				end
+			end)
+		end
+		prepareAhead()
 	end
 
-	-- the title at once; the cover at once if unpacked, else when the knob rests
+	-- the cover at once; only while turning fast, wait until the knob rests
+	local lastTurn = 0
 	local function show(now)
 		stopTimers()
 
-		local item = items[index]
-		local url  = urlOf(item)
+		local item  = items[index]
+		local url   = urlOf(item)
+		local ticks = Framework.getTicks and Framework:getTicks() or 0
+		local fast  = (ticks - lastTurn) < FAST_MS
+		lastTurn = ticks
 
-		if now or not url or self:_isUnpacked(url) then
+		if now or not url or not fast or self:_isUnpacked(url) then
 			return load(item)
 		end
 
@@ -792,7 +1061,13 @@ function _openCovers(self, player, server, title, items, style, press)
 	end
 
 	local function play(item)
-		server:userRequest(nil, player:getId(), { "playlist", "play", item.url })
+		local p = player or appletManager:callService("getCurrentPlayer")
+		local srv = p and p:getSlimServer()
+		if not p or not srv then
+			Framework:playSound("BUMP")
+			return
+		end
+		srv:userRequest(nil, p:getId(), { "playlist", "play", item.url })
 		appletManager:callService("goNowPlaying", Window.transitionPushLeft)
 	end
 
@@ -872,6 +1147,12 @@ function _openCovers(self, player, server, title, items, style, press)
 	window:show()
 
 	return view
+end
+
+
+function _currentServer()
+	local player = appletManager:callService("getCurrentPlayer")
+	return player and player:getSlimServer()
 end
 
 

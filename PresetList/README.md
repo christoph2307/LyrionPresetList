@@ -42,8 +42,9 @@ plugin's settings page does it:
 1. Web interface: Settings > Manage Plugins > Preset Lists > Settings
    (Settings > Advanced > Plugins in older versions).
 2. **Player**: choose the player whose presets you set, e.g. your Radio.
-3. For a preset number, type or pick the **Folder** (suggestions list the
-   music folders and two levels below), tick **Show list**, and Save.
+3. For a preset number, click **Choose folder...** and click your way to
+   the folder (**Up** goes back, **Use this folder** puts it in the field
+   and ticks **Show list**), or type it. Then Save.
    "Saved on the preset now" then shows the folder's name.
 4. Press that preset button. The folder's list appears: subfolders and
    playlists open further lists; select a track and press PLAY to play it.
@@ -169,28 +170,28 @@ The lists rarely change, so they are prepared in advance and kept:
   small images (Spotify covers as JPEG) and never scales big ones itself.
   If the server's web pages need a password, this does not work (the log
   says so); the covers are then resized on the first look.
-- **On the Radio (add-on 1.6.0):** the Radio keeps the lists of all presets,
-  and a preset key opens its list at once, without asking the server. It
-  does not poll: it subscribes to its lists on the server, and the server
-  tells it when one of them changed (presets or settings saved, new Spotify
-  albums, a rescan). Only that player is told, and only if something it
-  shows really changed; the Radio then fetches only the changed lists.
-- **Covers on the Radio:** the add-on downloads every cover of every list
-  once and keeps them all itself, compressed (about 20 kB each, up to 8 MB:
-  about 400 covers). They are kept apart from the Radio's own artwork cache,
-  so nothing else on the Radio pushes them out, and flipping through a list
-  never loads a cover again. Only the cover on the screen and the ones next
-  to it are unpacked. Covers no list shows any more are dropped. The covers
-  are kept in memory only: after the Radio restarts they are downloaded
-  once more (quick, the server has them ready).
+- **On the Radio (add-on 2.0.0):** the Radio stores the lists of all presets
+  and every cover of every list on its own flash (up to 10 MB, about 500
+  covers; beyond that up to 3 MB more in memory), and reads them back when
+  it starts. A preset key opens its list and covers from there at once:
+  without asking the server, while the server's disks are asleep, while
+  something else plays (Spotify too), in any menu, and right after the
+  Radio was switched on. The server is only needed to play the album you
+  choose. The Radio does not poll: the server tells it when a list changed,
+  and it then fetches only the changed lists and new covers, over its own
+  connection (Now Playing covers never wait for it).
+- **Server and sleeping disks:** answers to the Radio come from the
+  server's cache and never touch the music disks. Folders are read again
+  after a library rescan, or with the button below.
 - **Prepare all lists and covers now:** the button at the end of the
   settings page saves the page, reads all lists again (Spotify too) and
   prepares all covers again. The line above it shows what is prepared; the
   Radios get the new lists automatically when they are ready.
 - **Big covers** fill the screen's height (240 x 240 on the Radio), so the
   whole cover is visible.
-- **Turning the knob:** covers next to the one shown appear at once; when
-  you turn fast, the cover where the knob stops appears a moment later.
+- **Turning the knob:** every cover appears at once; the next four in the
+  direction you turn are unpacked ahead. Only when you spin the knob very
+  fast are the covers on the way skipped.
 
 If you press a preset before its list is ready (just after installing), the
 Radio shows the plain list that one time.
