@@ -116,7 +116,7 @@
 
 	[% WRAPPER setting title="PLUGIN_PRESETLIST_EPISODES" desc="PLUGIN_PRESETLIST_EPISODES_DESC" %]
 		[% FOREACH s = slots %]
-		<details [% IF s.count %]open="open"[% END %] style="margin-bottom: 8px;">
+		<details style="margin-bottom: 8px;">
 			<summary>[% "PLUGIN_PRESETLIST_PRESET" | string %] [% s.num %][% IF s.text %]: [% s.text | html %][% END %]
 				[% IF s.count %]([% s.count %])[% END %]</summary>
 			[% IF s.listing.size %]
